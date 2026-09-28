@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 """No-registration Huxley / Darwin adapter. JSON requests over stdin/stdout."""
 from __future__ import annotations
 import base64
@@ -43,6 +43,13 @@ def epoch(value):
         d = datetime.fromisoformat(value.replace('Z', '+00:00'))
         return d.timestamp() if d.tzinfo else None
     except (ValueError, TypeError, AttributeError): return None
+
+def actual_time(value, scheduled):
+    """Only a clock time or an on-time report confirms an actual event."""
+    value = plain(value)
+    if value.lower() == 'on time':
+        value = plain(scheduled)
+    return value if re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', value) else ''
 
 def rail_time(value, anchor):
     """Resolve HH:mm near a dated query; flag repeated/nonexistent local times."""
@@ -92,7 +99,7 @@ def normalise(raw, destination, anchor, mode='train', platforms=True):
         status = 'Expected ' + etd + (f' · +{delay} min' if delay and delay > 0 else '')
     elif etd.lower() == 'delayed': status = 'Delayed — time unknown'
     else: status = 'No live estimate' if not etd else plain(etd)
-    departed = bool(raw.get('atd')) or etd.lower() in ('departed', 'cancelled')
+    departed = bool(actual_time(raw.get('atd'), raw.get('std'))) or etd.lower() in ('departed', 'cancelled')
     destinations = raw.get('destination') or []
     notices = [plain(raw.get('cancelReason') or raw.get('delayReason'))]
     notices.extend(plain(x) for x in raw.get('adhocAlerts') or [])
@@ -150,13 +157,13 @@ def calling_point(raw, boarding=False, destination=False):
     scheduled = plain(raw.get('st'))
     actual = plain(raw.get('at'))
     expected = plain(raw.get('et'))
-    reported = actual.lower() == 'on time' or bool(re.fullmatch(r'\d{2}:\d{2}', actual))
-    actual_time = scheduled if actual.lower() == 'on time' else actual if reported else ''
+    actual_report = actual_time(actual, scheduled)
+    reported = bool(actual_report)
     cancelled = raw.get('isCancelled') is True
     if cancelled:
         timing = 'Cancelled'
     elif reported:
-        timing = 'Actual ' + actual_time
+        timing = 'Actual ' + actual_report
     elif expected.lower() == 'on time':
         timing = 'Expected ' + scheduled + ' · On time'
     elif re.fullmatch(r'\d{2}:\d{2}', expected):
@@ -166,7 +173,7 @@ def calling_point(raw, boarding=False, destination=False):
     else:
         timing = 'No timing report'
     return {'name': plain(raw.get('locationName')), 'crs': raw.get('crs', ''),
-            'scheduled': scheduled, 'expected': expected, 'actual': actual_time,
+            'scheduled': scheduled, 'expected': expected, 'actual': actual_report,
             'reported': reported and not cancelled, 'cancelled': cancelled,
             'timing': timing, 'boarding': boarding, 'destination': destination,
             'lastReported': False, 'nextStop': False, 'heading': False}
@@ -203,10 +210,12 @@ def service_details(lookup, destination, client=None):
     append_groups(previous, 'Incoming')
     if split:
         timeline.append({'heading': True, 'name': 'Your boarding station'})
+    departure = actual_time(raw.get('atd'), raw.get('std'))
+    arrival = actual_time(raw.get('ata'), raw.get('sta') or raw.get('std'))
     boarding = calling_point({'locationName':raw.get('locationName'), 'crs':raw['crs'],
-        'st':raw.get('std'), 'et':raw.get('etd'), 'at':raw.get('atd') or raw.get('ata'),
+        'st':raw.get('std'), 'et':raw.get('etd'), 'at':departure or arrival,
         'isCancelled':raw.get('isCancelled')}, boarding=True)
-    boarding['timing'] = ('Departed ' + boarding['actual']) if raw.get('atd') and boarding['reported'] else ('Arrived ' + boarding['actual']) if raw.get('ata') and boarding['reported'] else boarding['timing']
+    boarding['timing'] = ('Departed ' + boarding['actual']) if departure and boarding['reported'] else ('Arrived ' + boarding['actual']) if arrival and boarding['reported'] else boarding['timing']
     timeline.append(boarding)
     append_groups(subsequent, 'Onward')
     points = [p for p in timeline if not p['heading']]
@@ -225,7 +234,7 @@ def service_details(lookup, destination, client=None):
         progress = 'No confirmed station report yet'
     row.update(timeline=timeline, progress=progress,
                progressCount='' if split else str(len(reported)) + ' of ' + str(len(points)) + ' stops reported',
-               generatedAt=generated, departed=bool(raw.get('atd')),
+               generatedAt=generated, departed=bool(departure),
                notices=row['notices'] + ([plain(raw['overdueMessage'])] if raw.get('overdueMessage') else []))
     return {'ok':True, 'details':row, 'generatedAt':generated}
 

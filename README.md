@@ -1,8 +1,26 @@
-**UK Rail for Omarchy · 0.6.0**
+**UK Rail for Omarchy · 0.6.1**
+
+![UK Rail: a dark British railway scene with the plugin's main features](preview.png)
+
+### Screenshots
+
+Actual plugin captures in Omarchy's dark theme. Departure information is a
+snapshot from 25 September 2026, not current travel information.
+
+| Live departures | Calling points and progress | Journey settings |
+| --- | --- | --- |
+| ![Live UK Rail departures](screenshots/departures.png) | ![Expanded train and calling points](screenshots/journey-progress.png) | ![Saved journey settings](screenshots/settings.png) |
 
 A native bar plugin with a compact British Rail icon, up to three saved
 journeys with outbound and return legs, and live departures through [Huxley](https://hux.azurewebsites.net/).
 No registration, API key or subscription is required by this public deployment.
+
+- Live departures, delays, cancellations and platform updates.
+- Up to three saved journeys, each with outbound and return directions.
+- Calling points and reported station progress for individual trains.
+- Two-hour departure boards with earlier and later browsing.
+- Theme-aware bar icon, keyboard controls and cached results during outages.
+- No API key; live data is opt-in, with a local demo mode for trying the interface.
 
 Open Rail → Settings, save the outbound station pair for each journey, and enable live departures.
 Use Outbound / Return on the board to reverse direction without using another
@@ -13,10 +31,20 @@ Old API credentials are never read or transmitted. Demo data is fictional and lo
 
 **Install or update**
 
-Requires Omarchy's Quickshell host, Python 3.10+ and system timezone data.
+Requires Omarchy's Quickshell host on Linux, the packaged `/usr/bin/python3`
+(Python 3.10+), `/usr/bin/quickshell`, and system timezone data. The runtime
+targets the packaged shell at `/usr/share/omarchy/shell`.
+
+Install directly from GitHub:
 
 ```sh
-python3 tools/install.py
+omarchy plugin add https://github.com/MariposaJon/omarchy_ukrail --enable
+```
+
+For development, run these commands from your source checkout:
+
+```sh
+/usr/bin/python3 -I -S tools/install.py
 omarchy restart shell
 ```
 
@@ -24,6 +52,15 @@ The installer backs up the installed plugin and shell settings beneath
 `~/.local/state/omarchy-rail/backups/`, preserves placement and configuration,
 and installs into `~/.config/omarchy/plugins/jon.rail`. Restarting the shell clears
 cached QML components that a plugin rescan can leave behind.
+
+**Remove**
+
+```sh
+omarchy plugin remove jon.rail
+```
+
+This removes the installed plugin. Your separate development checkout and
+installer backups remain available.
 
 **Departure data**
 
@@ -74,14 +111,38 @@ calling points. Middle-click or Refresh updates the selected board. Polling runs
 every 30 seconds while open and 60 seconds while closed, using one or two requests.
 Manual refresh has a ten-second floor; failures back off and respect Retry-After.
 Polling pauses while locked, and a failed lock-state check prevents requests.
-Pause freezes the board; disabling live data stops requests. Cached data becomes
+Pause, a detected lock, and disabling live data cancel in-flight workers. Cached data becomes
 stale after two minutes, and the bar stops claiming live times after ten minutes.
+
+**Runtime boundaries**
+
+All recurring commands start `/usr/bin/python3 -I -S` with a cleared environment.
+The rail adapter uses Python's standard-library HTTPS client and starts no
+external tools. Lock checks call the root-owned packaged Quickshell executable
+directly, after checking ownership and write permissions along its resolved path.
+Only the runtime-directory and Wayland-display variables are passed through;
+Python, loader, shell, Qt plugin, proxy, and certificate overrides are omitted.
+
+`runtime.py` limits requests to 64 KiB, worker stdout to 4,000,000 bytes
+(1,024 bytes for lock IPC), and stderr to 64 KiB. It discards worker stderr.
+Data workers have a ten-second deadline; lock IPC has three seconds. Each worker
+has a separate process group: cancellation, timeout, output overflow, and normal
+completion trigger SIGTERM, a 250 ms grace period, then SIGKILL for the group.
+The leader is reaped afterwards, preventing PID reuse during cleanup. Linux's
+parent-death signal also kills the worker if its supervisor dies abruptly.
+This is process management, not a sandbox against deliberately escaping code.
+
+No action lock, shared temporary runtime state, privileged helper, system service,
+or root installer is used. The optional development installer refuses root and
+uses checked absolute Omarchy commands with a restricted environment. See
+`SECURITY.md` for scope and validation details.
 
 **Validation**
 
 ```sh
 python3 -m unittest discover -s tests -v
 QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME=basic quickshell -p ServiceTests.qml
+QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME=basic quickshell -p RuntimeTests.qml
 ```
 
 Backend tests include a captured Waterloo–Bournemouth response with five trains,

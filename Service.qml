@@ -31,7 +31,13 @@ Item {
     readonly property bool panelOpen: Object.keys(viewers).length > 0
     readonly property bool busy: fetch.running
     readonly property bool detailBusy: detailFetch.running
-    readonly property string helper: decodeURIComponent(Qt.resolvedUrl("rail.py").toString().replace(/^file:\/\//, ""))
+    readonly property string helper: decodeURIComponent(Qt.resolvedUrl("runtime.py").toString().replace(/^file:\/\//, ""))
+    readonly property var runtimeEnvironment: ({
+        PATH: "/usr/bin",
+        LANG: "C.UTF-8",
+        XDG_RUNTIME_DIR: null,
+        WAYLAND_DISPLAY: null
+    })
     readonly property var savedJourney: journeys.find(function (j) {
         return j.id === root.activeJourney;
     }) || journeys[0] || null
@@ -92,7 +98,11 @@ Item {
         var incoming = Array.isArray(values.journeys) ? values.journeys : [];
         journeys = incoming.filter(function (j) {
             return j && typeof j.id === "string" && /^[A-Z]{3}$/.test(j.origin) && /^[A-Z]{3}$/.test(j.destination) && j.origin !== j.destination;
-        }).slice(0, 3);
+        }).slice(0, 3).map(function (j) {
+            return Object.assign({}, j, {
+                label: String(j.label || j.origin + " → " + j.destination).slice(0, 24)
+            });
+        });
         activeJourney = String(values.activeJourney || "");
         demo = values.demo === true;
         publicDataEnabled = values.publicDataEnabled === true;
@@ -139,7 +149,10 @@ Item {
     }
     function setPaused(value) {
         paused = value;
-        if (!paused)
+        if (paused) {
+            fetch.running = false;
+            detailFetch.running = false;
+        } else
             refresh(true);
     }
     function setDirection(returnLeg) {
@@ -183,6 +196,7 @@ Item {
             updated[index] = j;
         else
             updated.push(j);
+        timeOffset = 0;
         journeys = updated;
         activeJourney = j.id;
         message = "Journey saved";
@@ -301,6 +315,16 @@ Item {
         cache = updated;
     }
     function trackTrain(row) {
+        if (!row || !trackedRow || row.id !== trackedRow.id) {
+            var boards = Object.assign({}, cache);
+            for (var key in boards) {
+                if ((boards[key].rows || []).some(function (r) { return r.trackingOnly; }))
+                    boards[key] = Object.assign({}, boards[key], {
+                        rows: boards[key].rows.filter(function (r) { return !r.trackingOnly; })
+                    });
+            }
+            cache = boards;
+        }
         trackedRow = row;
         trackedKey = row ? queryKey : "";
         if (row)
@@ -309,6 +333,11 @@ Item {
     function loadDetails(row) {
         if (!publicDataEnabled || demo || !row.serviceId || !row.lookup || detailFetch.running || paused || sessionLocked || Date.now() / 1000 < globalRetryAt)
             return;
+        if (Date.now() / 1000 - lastLockCheck > 2) {
+            if (!lockCheck.running)
+                lockCheck.running = true;
+            return;
+        }
         var old = details[queryKey + ":" + row.id];
         if (old && Date.now() / 1000 < (old.retryAt || old.loadedAt + 30))
             return;
@@ -324,15 +353,26 @@ Item {
     function nationalRail() {
         Qt.openUrlExternally("https://www.nationalrail.co.uk/live-trains/");
     }
+    function acceptLockResult(code, text) {
+        lastLockCheck = Date.now() / 1000;
+        sessionLocked = code !== 0 || text.trim() !== "false";
+        refresh(false);
+        if (!sessionLocked && trackedRow && trackedKey === queryKey)
+            loadDetails(trackedRow);
+    }
     onQueryKeyChanged: {
-        trackedRow = null;
-        trackedKey = "";
+        trackTrain(null);
         Qt.callLater(function () {
             root.refresh(false);
         });
     }
-    onSessionLockedChanged: if (!sessionLocked)
-        refresh(true)
+    onSessionLockedChanged: {
+        if (sessionLocked) {
+            fetch.running = false;
+            detailFetch.running = false;
+        } else
+            refresh(true);
+    }
     FileView {
         path: Qt.resolvedUrl("data/stations.json").toString().replace(/^file:\/\//, "")
         onLoaded: {
@@ -345,7 +385,9 @@ Item {
     }
     Process {
         id: fetch
-        command: ["python3", root.helper]
+        command: ["/usr/bin/python3", "-I", "-S", root.helper, "rail"]
+        clearEnvironment: true
+        environment: root.runtimeEnvironment
         stdinEnabled: true
         onStarted: {
             write(JSON.stringify(root.request) + "\n");
@@ -368,7 +410,7 @@ Item {
                     kind: "backend"
                 };
             }
-            if (!root.paused)
+            if (!root.paused && !root.sessionLocked && (root.demo || root.publicDataEnabled))
                 root.ingest(result, root.requestKey);
             if (root.requestKey !== root.queryKey)
                 Qt.callLater(function () {
@@ -378,7 +420,9 @@ Item {
     }
     Process {
         id: detailFetch
-        command: ["python3", root.helper]
+        command: ["/usr/bin/python3", "-I", "-S", root.helper, "rail"]
+        clearEnvironment: true
+        environment: root.runtimeEnvironment
         stdinEnabled: true
         onStarted: {
             write(JSON.stringify(root.detailRequest) + "\n");
@@ -391,7 +435,7 @@ Item {
             waitForEnd: true
         }
         onExited: function (code) {
-            if (root.paused)
+            if (root.paused || root.sessionLocked || !root.publicDataEnabled)
                 return;
             var result;
             try {
@@ -444,15 +488,15 @@ Item {
     // Read-only lock IPC; no access to the host's private authentication service.
     Process {
         id: lockCheck
-        command: ["omarchy-shell", "lock", "isLocked"]
+        command: ["/usr/bin/python3", "-I", "-S", root.helper, "lock"]
+        clearEnvironment: true
+        environment: root.runtimeEnvironment
         stdout: StdioCollector {
             id: lockOutput
             waitForEnd: true
         }
         onExited: function (code) {
-            root.lastLockCheck = Date.now() / 1000;
-            root.sessionLocked = code !== 0 || lockOutput.text.trim() !== "false";
-            root.refresh(false);
+            root.acceptLockResult(code, lockOutput.text);
         }
     }
     Timer {
@@ -478,14 +522,6 @@ Item {
             root.refresh(resumed);
         }
     }
-    Timer {
-        interval: 10000
-        running: fetch.running
-        onTriggered: fetch.signal(15)
-    }
-    Timer {
-        interval: 10000
-        running: detailFetch.running
-        onTriggered: detailFetch.signal(15)
-    }
+    // runtime.py owns byte limits and TERM/grace/KILL deadlines for every
+    // request, including lock IPC; these do not depend on the QML event loop.
 }

@@ -35,6 +35,10 @@ class NormalisationTests(unittest.TestCase):
             self.assertFalse(rail.normalise(service(**kw),'PAD',NOW)['eligible'])
     def test_delay(self):
         row=rail.normalise(service(etd='17:50'),'PAD',NOW);self.assertEqual(row['delay'],8)
+    def test_no_actual_report_is_not_departure(self):
+        for actual in ['No report', 'Unknown', '25:99']:
+            with self.subTest(actual=actual):
+                self.assertTrue(rail.normalise(service(atd=actual),'PAD',NOW)['eligible'])
     def test_platform_suppression(self):
         self.assertEqual(rail.normalise(service(),'PAD',NOW,platforms=False)['platform'],'')
     def test_bus(self):self.assertFalse(rail.normalise(service(),'PAD',NOW,mode='bus')['eligible'])
@@ -192,6 +196,14 @@ class ProgressTests(unittest.TestCase):
     def test_wrong_service_rejected(self):
         raw=json.loads((Path(__file__).parent/'fixtures/huxley-progress.json').read_text());raw['crs']='WAT'
         with self.assertRaises(rail.RailError):self.fetch(raw)
+    def test_no_departure_report_preserves_arrival_and_eligibility(self):
+        raw=json.loads((Path(__file__).parent/'fixtures/huxley-progress.json').read_text())
+        raw.update(atd='No report', ata='14:42')
+        details=self.fetch(raw)
+        self.assertFalse(details['departed'])
+        self.assertTrue(details['eligible'])
+        boarding=next(p for p in details['timeline'] if p.get('boarding'))
+        self.assertEqual(boarding['timing'], 'Arrived 14:42')
 
 class HttpTests(unittest.TestCase):
     def test_redirect_not_followed(self):

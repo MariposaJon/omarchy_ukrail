@@ -31,6 +31,13 @@ ShellRoot {
         id: rail
         shell: host
     }
+    Rail.Service {
+        id: lockTest
+        property int detailAttempts: 0
+        function loadDetails(row) {
+            detailAttempts++;
+        }
+    }
     Timer {
         interval: 300
         running: true
@@ -167,6 +174,9 @@ ShellRoot {
                 return r.id === "usable" && r.trackingOnly;
             }), "expanded train stays trackable after leaving board");
             test.check(!rail.nextTrain, "tracked departed train is excluded from next departure");
+            rail.trackTrain(null);
+            test.check(!rail.board.rows.some(function (r) { return r.trackingOnly; }), "collapse removes retained tracking-only train");
+            rail.trackTrain(rows[1]);
             rail.select("b");
             test.check(!rail.trackedRow, "tracking ends when switching route");
             rail.shiftWindow(-60);
@@ -177,6 +187,19 @@ ShellRoot {
             test.check(rail.timeOffset === 60 && rail.horizon === 120, "later limit and fixed two-hour horizon");
             rail.currentWindow();
             test.check(rail.timeOffset === 0, "return to current departures");
+            rail.shiftWindow(-60);
+            test.check(rail.saveJourney("b", "Edited", "PAD", "BHM"), "edit route");
+            test.check(rail.timeOffset === 0, "editing route resets departure window");
+            rail.configure({journeys: [{id: "minimal", origin: "RDG", destination: "PAD"}]});
+            test.check(rail.journeys[0].label === "RDG → PAD", "restored route without label gets usable display text");
+            lockTest.trackedRow = {id: "test"};
+            lockTest.trackedKey = lockTest.queryKey;
+            lockTest.acceptLockResult(0, "false\n");
+            test.check(!lockTest.sessionLocked && lockTest.detailAttempts === 1, "fresh unlock result resumes deferred detail refresh");
+            lockTest.acceptLockResult(1, "false");
+            test.check(lockTest.sessionLocked && lockTest.detailAttempts === 1, "failed lock check blocks detail refresh");
+            lockTest.acceptLockResult(0, "unexpected");
+            test.check(lockTest.sessionLocked, "malformed lock result fails closed");
             console.log("PASS: " + test.passed + " QML service checks");
             Qt.quit();
         }

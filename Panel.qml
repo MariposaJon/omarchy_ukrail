@@ -611,7 +611,7 @@ Ui.Panel {
                                         Label {
                                             width: parent.width
                                             visible: !!trainRow.detail.generatedAt
-                                            text: "Progress updated " + Math.max(0, Math.floor((root.rail.now - (trainRow.detail.generatedAt || 0)) / 60)) + "m ago"
+                                            text: root.rail ? "Progress updated " + Math.max(0, Math.floor((root.rail.now - (trainRow.detail.generatedAt || 0)) / 60)) + "m ago" : ""
                                             font.pixelSize: Style.font.caption
                                             opacity: 0.6
                                         }
