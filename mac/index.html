@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UK Rail</title>
+<meta name="claude:search" content="A Mac menu bar app for live UK train departures between saved stations, with delays, cancellations, platforms and calling points. Save up to three journeys with outbound and return directions and see the next train in the menu bar. Styled like a British Rail station sign with the double-arrow mark; a departure board and live train tracker.">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "menu-bar", "notifications"]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, exact, a station sign rather than a dashboard.
+   IDEA: a British Rail platform sign: red header band with the double arrow, then a departure list.
+   PICTURE: the live board itself, large hanging times and platform boxes.
+   COLOUR and TYPE: BR red header, white sign ground (charcoal at night), dark ink; Hanken Grotesk.
+   LAYOUT: one narrow column sized for a small Mac window; header, controls, board, footer. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#16171a);--ink:light-dark(#17191d,#eeece8);--mute:light-dark(#5d6168,#a3a6ac);--line:light-dark(#e3e3e0,#2c2e33);--soft:light-dark(#f3f3f1,#1f2024);--red:#c8241c;--accent:light-dark(#c8241c,#ff6a5c);--late:light-dark(#a75200,#ffb15c);--ok:light-dark(#1f7a3d,#6fd08f);--focus:light-dark(#1c5fd6,#8db4ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Hanken Grotesk",-apple-system,system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 12px;min-height:34px}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+header{background:var(--red);color:#fff;padding:14px 16px 0 16px;app-region:drag;-webkit-app-region:drag}
+header button,header a{app-region:no-drag;-webkit-app-region:no-drag}
+.brand{display:flex;align-items:center;gap:10px;padding-left:64px;min-height:30px}
+.brand svg{width:34px;height:22px;fill:#fff;flex:none}
+.brand h1{font-size:20px;font-weight:800;letter-spacing:-.01em;margin:0;flex:1}
+#gear{background:transparent;border-color:rgba(255,255,255,.45);color:#fff;font-size:13px;min-height:30px;padding:4px 10px}
+#gear[aria-pressed=true]{background:#fff;color:var(--red)}
+.tabs{display:flex;gap:2px;margin-top:12px;overflow-x:auto}
+.tab{border:0;border-radius:8px 8px 0 0;background:rgba(255,255,255,.16);color:#fff;font-weight:600;font-size:14px;padding:8px 14px;white-space:nowrap;max-width:46%;overflow:hidden;text-overflow:ellipsis}
+.tab[aria-selected=true]{background:var(--bg);color:var(--ink)}
+main{flex:1;overflow-y:auto;padding:14px 16px 8px}
+#route{font-size:24px;font-weight:800;line-height:1.1;margin:2px 0 12px;text-wrap:balance}
+#route .arr{color:var(--accent)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;padding:2px;gap:2px}
+.seg button{border:0;min-height:30px;padding:4px 11px;border-radius:7px;font-size:14px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.sp{flex:1}
+.state{font-size:13px;color:var(--mute);margin:0 0 6px;min-height:19px}
+.state.warn{color:var(--late)}.state.bad,.bad{color:var(--accent)}
+#board{border-top:2px solid var(--ink)}
+.row{border-bottom:1px solid var(--line)}
+.sum{all:unset;box-sizing:border-box;display:grid;grid-template-columns:64px minmax(0,1fr) 54px;gap:12px;align-items:start;width:100%;padding:12px 2px;cursor:pointer}
+.sum:focus-visible{outline:2px solid var(--focus);outline-offset:-2px;border-radius:6px}
+.sum:hover{background:var(--soft)}
+.t b{display:block;font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1;letter-spacing:-.02em}
+.t small{display:block;font-size:12px;color:var(--late);margin-top:3px}
+.gone .t b,.gone .dest{text-decoration:line-through;text-decoration-thickness:2px;opacity:.6}
+.dest{display:block;font-weight:700;font-size:16px;line-height:1.2}
+.st{display:block;font-size:14px;margin-top:2px}.st em{font-style:normal;font-weight:700}
+.st.ok{color:var(--ok)}.st.late{color:var(--late)}.st.bad{color:var(--accent);font-weight:700}
+.op{display:block;font-size:13px;color:var(--mute)}
+.plat{display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--ink);color:var(--bg);border-radius:7px;padding:3px 0 5px;font-weight:800;font-size:20px;line-height:1.05}
+.plat small{font-size:11px;font-weight:500;opacity:.8}
+.plat.tba{background:var(--soft);color:var(--mute);font-size:15px}
+.detail{padding:2px 2px 14px 78px}
+.notice{background:var(--soft);border-left:3px solid var(--late);padding:7px 10px;margin:0 0 8px;font-size:14px;border-radius:0 6px 6px 0}
+.prog{margin:4px 0 8px;font-size:14px}
+.small{font-size:13px;color:var(--mute);margin:6px 0}
+.tl{list-style:none;margin:0;padding:0;position:relative}
+.tl li{display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:10px;padding:3px 0 3px 20px;position:relative;font-size:14px}
+.tl li::before{content:"";position:absolute;left:5px;top:0;bottom:0;width:2px;background:var(--line)}
+.tl li::after{content:"";position:absolute;left:1px;top:9px;width:10px;height:10px;border-radius:50%;background:var(--bg);border:2px solid var(--mute)}
+.tl li.done::before{background:var(--ink)}.tl li.done::after{background:var(--ink);border-color:var(--ink)}
+.tl li.last::after{background:var(--accent);border-color:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 25%,transparent)}
+.tl li.key .n{font-weight:700}
+.tl li.x{opacity:.55}.tl li.x .n{text-decoration:line-through}
+.tl li.h{display:block;padding:8px 0 3px 20px;font-weight:700;font-size:13px;color:var(--mute)}.tl li.h::after{display:none}
+.tl .s{font-variant-numeric:tabular-nums;color:var(--mute)}
+.tl .n i{font-style:normal;font-size:12px;color:var(--accent);margin-left:4px}
+.tl .tm{grid-column:2;font-size:13px;color:var(--mute)}
+.empty{color:var(--mute);padding:24px 0;text-align:center}
+#notes{font-size:14px;border-top:1px solid var(--line);padding-top:6px}#notes p{margin:6px 0}
+footer{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px 14px;border-top:1px solid var(--line)}
+footer a{color:var(--mute);font-size:13px;margin-left:auto}
+.install{background:var(--soft);padding:12px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:14px}
+.install p{margin:0;flex:1 1 200px}
+.install button{background:var(--red);color:#fff;border-color:var(--red);font-weight:700}
+#settings h2{font-size:22px;font-weight:800;margin:4px 0 10px}
+#settings h3{font-size:16px;margin:22px 0 6px}
+#jlist{list-style:none;padding:0;margin:0}
+#jlist li{display:flex;gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+#jlist li span{flex:1}
+#jlist button{padding:4px 9px;min-height:30px;font-size:13px}
+form label{display:block;font-size:13px;color:var(--mute);margin:10px 0 3px}
+form input{width:100%;font-size:16px;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.primary{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}
+.check{display:flex;gap:10px;align-items:center;font-size:15px;color:var(--ink)}
+.check input{width:18px;height:18px}
+#f-msg{color:var(--accent);font-size:14px;margin:8px 0 0;min-height:1em}
+body[data-view=settings] #boardview,body[data-view=board] #settings{display:none}
+body[data-view=settings] footer{display:none}
+@media (prefers-reduced-motion:no-preference){.row.open .detail{animation:drop .18s ease-out}@keyframes drop{from{opacity:0;transform:translateY(-4px)}}}
+@media(max-width:420px){.sum{grid-template-columns:54px minmax(0,1fr) 48px;gap:9px}.t b{font-size:20px}.detail{padding-left:4px}#route{font-size:20px}}
+</style>
+</head>
+<body data-view="board">
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 250 158" aria-hidden="true"><path d="M 47 0 H 105 L 179 38 H 250 V 64 H 179 L 123 94 H 250 V 120 H 132 L 204 158 H 146 L 73 120 H 0 V 94 H 72 L 129 64 H 0 V 38 H 119 Z"/></svg>
+    <h1>UK Rail</h1>
+    <button id="gear" aria-pressed="false">Settings</button>
+  </div>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Saved journeys"></nav>
+</header>
+<div class="install" id="install" hidden><p id="install-note">This page is the UK Rail Mac app. Live departures work once it’s installed from the Claude desktop app.</p><button id="install-btn" hidden>Install as Mac app</button></div>
+<main>
+  <section id="boardview" aria-live="polite">
+    <h2 id="route">Add a journey to begin</h2>
+    <div class="ctl">
+      <span class="seg" role="group" aria-label="Direction"><button id="dir-out" aria-pressed="true">Outbound</button><button id="dir-ret" aria-pressed="false">Return</button></span>
+      <span class="sp"></span>
+      <span class="seg" role="group" aria-label="Time window"><button id="earlier">← Earlier</button><button id="now">Now</button><button id="later">Later →</button></span>
+    </div>
+    <p class="state" id="state"></p>
+    <div id="board"></div>
+    <div id="notes" hidden></div>
+  </section>
+  <section id="settings">
+    <h2>Journeys and settings</h2>
+    <p class="small">Save up to three journeys. Each one has an outbound and a return direction; enter the outbound stations.</p>
+    <ul id="jlist"></ul>
+    <h3 id="form-title">New journey</h3>
+    <form id="jform" autocomplete="off">
+      <label for="f-label">Label (optional)</label><input id="f-label" maxlength="40" placeholder="Work, or Gran’s">
+      <label for="f-from">From</label><input id="f-from" list="stn" placeholder="Start typing a station name">
+      <label for="f-to">To</label><input id="f-to" list="stn" placeholder="Start typing a station name">
+      <p id="f-msg"></p>
+      <div class="btns"><button class="primary" id="save" type="submit">Save journey</button><button id="clear" type="button">Clear form</button></div>
+    </form>
+    <datalist id="stn"></datalist>
+    <h3>Live data</h3>
+    <p class="small">Departures come free from Huxley (National Rail Darwin data). No account or API key. Turning this on sends your selected station pair to hux.azurewebsites.net.</p>
+    <p class="small" id="live-note"></p>
+    <div class="btns"><button class="primary" id="live-btn">Enable live departures</button><button id="manage" hidden>Manage permissions</button><button id="demo-btn">Preview with demo data</button></div>
+    <h3>Notifications</h3>
+    <label class="check"><input type="checkbox" id="notify"> Alert me about my next train</label>
+    <p class="small" id="notify-note"></p>
+    <h3>Keyboard</h3>
+    <p class="small">1–3 switch journeys, D swaps direction, R refreshes, [ and ] move the time window. With the app focused, ⌘R, ⌘D, ⌘[ and ⌘] do the same.</p>
+    <div class="btns"><button id="done" class="primary">Done</button></div>
+    <p class="small">Great Britain, direct services only. Live data: Huxley · National Rail. Station names and codes: Office of Rail and Road, Open Government Licence v3.0. Not affiliated with National Rail.</p>
+  </section>
+</main>
+<footer>
+  <button id="refresh">Refresh</button>
+  <button id="notes-btn" hidden>Notices</button>
+  <a id="nr" href="https://www.nationalrail.co.uk/" target="_blank" rel="noopener">National Rail ↗</a>
+</footer>
+<script type="text/plain" id="stations">ABW|Abbey Wood;ABE|Aber;ACY|Abercynon;ABA|Aberdare;ABD|Aberdeen;AUR|Aberdour;AVY|Aberdovey;ABH|Abererch;AGV|Abergavenny;AGL|Abergele and Pensarn;AYW|Aberystwyth;ACR|Accrington;AAT|Achanalt;ACN|Achnasheen;ACH|Achnashellach;ACK|Acklington;ACL|Acle;ACG|Acocks Green;ACB|Acton Bridge (Cheshire);ACC|Acton Central;AML|Acton Main Line;ADD|Adderley Park;ADW|Addiewell;ASN|Addlestone;ADM|Adisham;ADC|Adlington (Cheshire);ADL|Adlington (Lancashire);AWK|Adwick;AIG|Aigburth;ANS|Ainsdale;AIN|Aintree;AIR|Airbles;ADR|Airdrie;AYP|Albany Park;ALB|Albrighton;ALD|Alderley Edge;AMT|Aldermaston;AHT|Aldershot;AGT|Aldrington;AAP|Alexandra Palace;AXP|Alexandra Parade;ALX|Alexandria;ALF|Alfreton;ALW|Allens West;ALO|Alloa;ASS|Alness;ALM|Alnmouth;ALR|Alresford (Essex);ASG|Alsager;ALN|Althorne (Essex);ALP|Althorpe;ABC|Altnabreac [note 1];AON|Alton;ALT|Altrincham;ALV|Alvechurch;AMB|Ambergate;AMY|Amberley;AMR|Amersham;AMF|Ammanford;ANC|Ancaster;AND|Anderston;ADV|Andover;ANZ|Anerley;ANG|Angmering;ANN|Annan;ANL|Anniesland;AFV|Ansdell and Fairhaven;APY|Apperley Bridge;APP|Appleby;APD|Appledore (Kent);APF|Appleford;APB|Appley Bridge;APS|Apsley;ARB|Arbroath;ARD|Ardgay;AUI|Ardlui;ADS|Ardrossan Harbour;ASB|Ardrossan South Beach;ADN|Ardrossan Town;ADK|Ardwick;AGS|Argyle Street;ARG|Arisaig;ARL|Arlesey;ARM|Armadale (West Lothian);AWT|Armathwaite;ARN|Arnside;ARR|Arram;ART|Arrochar and Tarbet;ARU|Arundel;ACT|Ascot (Berks);AUW|Ascott-Under-Wychwood;ASH|Ash;AHV|Ash Vale;ABY|Ashburys;ASC|Ashchurch for Tewkesbury;ASF|Ashfield;AFS|Ashford (Surrey);AFK|Ashford International;ASL|Ashington;ASY|Ashley;ASD|Ashley Down;AHD|Ashtead;AHN|Ashton-Under-Lyne;AHS|Ashurst (Kent);ANF|Ashurst New Forest;AWM|Ashwell and Morden;ASK|Askam;ALK|Aslockton;ASP|Aspatria;APG|Aspley Guise;AST|Aston;ATH|Atherstone;ATN|Atherton;ATT|Attadale;ATB|Attenborough;ATL|Attleborough;AUK|Auchinleck;AUD|Audley End;AUG|Aughton Park;AVM|Aviemore;AVF|Avoncliff;AVN|Avonmouth;AXM|Axminster;AYS|Aylesbury;AVP|Aylesbury Vale Parkway;AYL|Aylesford;AYH|Aylesham;AYR|Ayr;BAC|Bache;BAJ|Baglan;BAG|Bagshot;BLD|Baildon;BIO|Baillieston;BAB|Balcombe;BDK|Baldock;BAL|Balham;BHC|Balloch;BSI|Balmossie;BMB|Bamber Bridge;BAM|Bamford;BNV|Banavie;BAN|Banbury;BNG|Bangor (Gwynedd);BAH|Bank Hall;BAD|Banstead;BSS|Barassie;BLL|Bardon Mill;BAR|Bare Lane;BGI|Bargeddie;BGD|Bargoed;BKG|Barking;BGV|Barking Riverside;BMG|Barming;BRM|Barmouth;BNH|Barnehurst;BNS|Barnes;BNI|Barnes Bridge;BTB|Barnetby;BAA|Barnham;BNL|Barnhill;BNY|Barnsley;BNP|Barnstaple;BTG|Barnt Green;BRR|Barrhead;BRL|Barrhill;BAV|Barrow Haven;BIF|Barrow-In-Furness;BWS|Barrow-Upon-Soar;BRY|Barry;BYD|Barry Docks;BYI|Barry Island;BYL|Barry Links;BAU|Barton-On-Humber;BSO|Basildon;BSK|Basingstoke;BBL|Bat and Ball;BTH|Bath Spa;BHG|Bathgate;BTL|Batley;BTT|Battersby;BAK|Battersea Park;BAT|Battle;BLB|Battlesbridge;BAY|Bayford;BCF|Beaconsfield;BER|Bearley;BRN|Bearsden;BSD|Bearsted;BSL|Beasdale;BEU|Beaulieu Road;BEL|Beauly;BEB|Bebington;BCC|Beccles;BEC|Beckenham Hill;BKJ|Beckenham Junction;BDM|Bedford;BSJ|Bedford St Johns;BDH|Bedhampton;BMT|Bedminster;BEH|Bedworth;BDW|Bedwyn;BEE|Beeston;BKS|Bekesbourne;BLV|Belle Vue;BLG|Bellgrove;BGM|Bellingham;BLH|Bellshill;BLM|Belmont;BLP|Belper;BEG|Beltring;BVD|Belvedere;BEM|Bempton;BEY|Ben Rhydding;BEF|Benfleet;BEN|Bentham;BTY|Bentley (Hampshire);BYK|Bentley (South Yorkshire);BAS|Bere Alston;BFE|Bere Ferrers;BKM|Berkhamsted;BKW|Berkswell;BEP|Bermuda Park;BYA|Berney Arms;BBW|Berry Brow;BRS|Berrylands;BRK|Berwick (Sussex);BWK|Berwick-Upon-Tweed;BES|Bescar Lane;BSC|Bescot Stadium;BTO|Betchworth;BET|Bethnal Green;BYC|Betws-y-Coed;BEV|Beverley;BEX|Bexhill;BXY|Bexley;BXH|Bexleyheath;BCS|Bicester North;BIT|Bicester Village;BKL|Bickley;BID|Bidston;BIW|Biggleswade;BBK|Bilbrook;BIC|Billericay;BIL|Billingham;BIG|Billingshurst;BIN|Bingham;BIY|Bingley;BCG|Birchgrove;BCH|Birchington-On-Sea;BWD|Birchwood;BIK|Birkbeck;BDL|Birkdale;BKC|Birkenhead Central;BKQ|Birkenhead Hamilton Square;BKN|Birkenhead North;BKP|Birkenhead Park;BHI|Birmingham International;BMO|Birmingham Moor Street;BHM|Birmingham New Street;BSW|Birmingham Snow Hill;BIA|Bishop Auckland;BBG|Bishopbriggs;BIS|Bishops Stortford;BIP|Bishopstone (Sussex);BPT|Bishopton (Renfrewshire);BTE|Bitterne;BBN|Blackburn;BKH|Blackheath;BHO|Blackhorse Road;BPN|Blackpool North;BPB|Blackpool Pleasure Beach;BPS|Blackpool South;BKR|Blackridge;BLK|Blackrod;BAW|Blackwater;BFF|Blaenau Ffestiniog;BLA|Blair Atholl;BAI|Blairhill;BKT|Blake Street;BKD|Blakedown;BLT|Blantyre;BLO|Blaydon;BSB|Bleasby;BLY|Bletchley;BLX|Bloxwich;BWN|Bloxwich North;BLN|Blundellsands and Crosby;BYB|Blythe Bridge;BOD|Bodmin Parkway;BOR|Bodorgan;BOG|Bognor Regis;BGS|Bogston;BON|Bolton;BTD|Bolton-Upon-Dearne;BDS|Bond Street;BKA|Bookham;BOC|Bootle (Cumbria);BNW|Bootle New Strand;BOT|Bootle Oriel Road;BBS|Bordesley;BRG|Borough Green and Wrotham;BRH|Borth;BOH|Bosham;BSN|Boston;BOE|Botley;BTF|Bottesford;BNE|Bourne End;BMH|Bournemouth;BRV|Bournville;BWB|Bow Brickhill;BOW|Bow Street;BOP|Bowes Park;BWG|Bowling;BXW|Box Hill and Westhumble;BCE|Bracknell;BDQ|Bradford Forster Square;BDI|Bradford Interchange;BOA|Bradford-On-Avon;BDN|Brading;BTR|Braintree;BTP|Braintree Freeport;BML|Bramhall;BMY|Bramley (Hampshire);BLE|Bramley (West Yorkshire);BMP|Brampton (Cumbria);BRP|Brampton (Suffolk);BCN|Branchton;BND|Brandon;BSM|Branksome;BYS|Braystones;BDY|Bredbury;BRC|Breich;BCZ|Brent Cross West;BFD|Brentford;BRE|Brentwood;BWO|Bricket Wood;BEA|Bridge Of Allan;BRO|Bridge Of Orchy;BGN|Bridgend;BDG|Bridgeton;BWT|Bridgwater;BDT|Bridlington;BRF|Brierfield;BGG|Brigg;BGH|Brighouse;BTN|Brighton;BMD|Brimsdown;BNT|Brinnington;BPW|Bristol Parkway;BRI|Bristol Temple Meads;BHD|Brithdir;BNF|Briton Ferry;BRX|Brixton;BGE|Broad Green;BDB|Broadbottom;BSR|Broadstairs;BCU|Brockenhurst;BHS|Brockholes;BCY|Brockley;BOM|Bromborough;BMR|Bromborough Rake;BMC|Bromley Cross (Lancs);BMN|Bromley North;BMS|Bromley South;BMV|Bromsgrove;BSY|Brondesbury;BSP|Brondesbury Park;BPK|Brookmans Park;BKO|Brookwood;BME|Broome;BMF|Broomfleet;BRA|Brora;BUH|Brough;BYF|Broughty Ferry;BXB|Broxbourne;BCV|Bruce Grove;BDA|Brundall;BGA|Brundall Gardens;BSU|Brunstane;BRW|Brunswick;BRU|Bruton;BYN|Bryn;BUC|Buckenham;BCK|Buckley;BUK|Bucknell;BSV|Buckshaw Parkway;BGL|Bugle;BHR|Builth Road;BLW|Bulwell;BUE|Bures;BUG|Burgess Hill;BUY|Burley Park;BUW|Burley-In-Wharfedale;BNA|Burnage;BUD|Burneside (Cumbria);BNM|Burnham (Buckinghamshire);BUU|Burnham-On-Crouch;BUB|Burnley Barracks;BNC|Burnley Central;BYM|Burnley Manchester Road;BUI|Burnside (South Lanarkshire);BTS|Burntisland;BCB|Burscough Bridge;BCJ|Burscough Junction;BUO|Bursledon;BUJ|Burton Joyce;BUT|Burton-On-Trent;BSE|Bury St Edmunds;BUS|Busby;BHK|Bush Hill Park;BSH|Bushey;BUL|Butlers Lane;BXD|Buxted;BUX|Buxton;BFN|Byfleet and New Haw;BYE|Bynea;CAD|Cadoxton;CGW|Caergwrle;CPH|Caerphilly;CWS|Caersws;CAC|Caldercruix;CDT|Caldicot;CIR|Caledonian Road and Barnsbury;CSK|Calstock;CDU|Cam and Dursley;CAM|Camberley;CBN|Camborne;CBG|Cambridge;CBH|Cambridge Heath;CMB|Cambridge North;CBL|Cambuslang;CMD|Camden Road;CMO|Camelon;CBX|Cameron Bridge;ZCW|Canada Water;CWX|Canary Wharf;CNL|Canley;CAO|Cannock;CNN|Canonbury;CBE|Canterbury East;CBW|Canterbury West;CNY|Cantley;CPU|Capenhurst;CBB|Carbis Bay;CDD|Cardenden;CDB|Cardiff Bay;CDF|Cardiff Central;CDQ|Cardiff Queen Street;CDO|Cardonald;CDR|Cardross;CRF|Carfin;CAK|Cark and Cartmel;CAR|Carlisle;CTO|Carlton;CLU|Carluke;CMN|Carmarthen;CML|Carmyle;CNF|Carnforth;CAN|Carnoustie;CAY|Carntyne;CPK|Carpenders Park;CAG|Carrbridge;CSH|Carshalton;CSB|Carshalton Beeches;CRS|Carstairs;CDY|Cartsdyke;CBP|Castle Bar Park;CLC|Castle Cary;CFD|Castleford;CAS|Castleton (Manchester);CSM|Castleton Moor;CAT|Caterham;CTF|Catford;CFB|Catford Bridge;CYS|Cathays;CCT|Cathcart;CTL|Cattal;CAU|Causeland;CYB|Cefn-Y-Bedd;CTH|Chadwell Heath;CFH|Chafford Hundred Lakeside;CFO|Chalfont and Latimer;CHW|Chalkwell;CFR|Chandlers Ford;CEF|Chapel-En-Le-Frith;CPN|Chapelton (Devon);CLN|Chapeltown (South Yorkshire);CWC|Chappel and Wakes Colne;CHG|Charing (Kent);CHC|Charing Cross (Glasgow);CBY|Charlbury;CTN|Charlton;CRT|Chartham;CSR|Chassen Road;CTE|Chatelherault;CTM|Chatham;CHT|Chathill;CHU|Cheadle Hulme;CHE|Cheam;CED|Cheddington;CEL|Chelford (Cheshire);CHM|Chelmsford;CLD|Chelsfield;CNM|Cheltenham Spa;CPW|Chepstow;CYT|Cherry Tree;CHY|Chertsey;CHN|Cheshunt;CSN|Chessington North;CSS|Chessington South;CTR|Chester;CRD|Chester Road;CLS|Chester-Le-Street;CHD|Chesterfield;CSW|Chestfield and Swalecliffe;CNO|Chetnole;CCH|Chichester;CIL|Chilham;CHL|Chilworth;CHI|Chingford;CLY|Chinley;CPM|Chippenham;CHP|Chipstead;CRK|Chirk;CIT|Chislehurst;CHK|Chiswick;CHO|Cholsey;CRL|Chorley;CLW|Chorleywood;CHR|Christchurch;CHH|Christs Hospital;CHF|Church Fenton;CTT|Church Stretton;CTW|Church and Oswaldtwistle;CIM|Cilmeri;CTK|City Thameslink;CLT|Clacton-on-Sea;CLA|Clandon;CPY|Clapham (North Yorkshire);CLP|Clapham High Street;CLJ|Clapham Junction;CPT|Clapton;CLR|Clarbeston Road;CKS|Clarkston;CLV|Claverdon;CLG|Claygate;CLE|Cleethorpes;CEA|Cleland;CLI|Clifton (Manchester);CFN|Clifton Down;CLH|Clitheroe;CLK|Clock House;CUW|Clunderwen;CYK|Clydebank;CBC|Coatbridge Central;CBS|Coatbridge Sunnyside;COA|Coatdyke;CSD|Cobham and Stoke D'abernon;CSL|Codsall;CGN|Cogan;COL|Colchester;CET|Colchester Town;CEH|Coleshill Parkway;CLM|Collingham;CLL|Collington;CNE|Colne;CWL|Colwall;CWB|Colwyn Bay;CME|Combe (Oxon);COM|Commondale;CNG|Congleton;CNS|Conisbrough;CON|Connel Ferry;CBD|Conon Bridge;CEY|Cononley;CNP|Conway Park;CNW|Conwy;COB|Cooden Beach;COO|Cookham;CBR|Cooksbridge;COE|Coombe Junction Halt;COP|Copplestone;CRB|Corbridge;COR|Corby;CKH|Corkerhill;CKL|Corkickle;CPA|Corpach;CRR|Corrour;COY|Coryton;CSY|Coseley;COS|Cosford;CSA|Cosham;CGM|Cottingham;COT|Cottingley;CDS|Coulsdon South;CDN|Coulsdon Town;COV|Coventry;CAA|Coventry Arena;CWN|Cowden (Kent);COW|Cowdenbeath;CRA|Cradley Heath;CGD|Craigendoran;CRM|Cramlington;CBK|Cranbrook (Devon);CRV|Craven Arms;CRW|Crawley;CRY|Crayford;CDI|Crediton;CES|Cressing (Essex);CSG|Cressington;CWD|Creswell;CRE|Crewe;CKN|Crewkerne;CWH|Crews Hill;CNR|Crianlarich;CCC|Criccieth;CRI|Cricklewood;CFF|Croftfoot;CFT|Crofton Park;CMR|Cromer;CMF|Cromford;CKT|Crookston;CRG|Cross Gates;CFL|Crossflatts;COI|Crosshill;CKY|Crosskeys;CMY|Crossmyloof;CSO|Croston;CRH|Crouch Hill;COH|Crowborough;CWU|Crowhurst;CWE|Crowle;CRN|Crowthorne;CRO|Croy;CYP|Crystal Palace;CUD|Cuddington;CUF|Cuffley;CUM|Culham;CUA|Culrain;CUB|Cumbernauld;CUP|Cupar;CUH|Curriehill;CUS|Custom House;CUX|Cuxton;CMH|Cwmbach;CWM|Cwmbran;CYN|Cynghordy;DDK|Dagenham Dock;DSY|Daisy Hill;DAG|Dalgety Bay;DAL|Dalmally;DAK|Dalmarnock;DAM|Dalmeny;DMR|Dalmuir;DLR|Dalreoch;DLY|Dalry;DLS|Dalston (Cumbria);DLJ|Dalston Junction;DLK|Dalston Kingsland;DLT|Dalton (Cumbria);DLW|Dalwhinnie;DNY|Danby;DCT|Danescourt;DZY|Danzey;DAR|Darlington;DAN|Darnall;DSM|Darsham;DFD|Dartford;DRT|Darton;DWN|Darwen;DAT|Datchet;DVN|Davenport;DWL|Dawlish;DWW|Dawlish Warren;DEA|Deal;DEN|Dean (Wilts);DGT|Deansgate;DGY|Deganwy;DHN|Deighton;DLM|Delamere;DBD|Denby Dale;DNM|Denham;DGC|Denham Golf Club;DMK|Denmark Hill;DNT|Dent;DTN|Denton;DEP|Deptford;DBY|Derby;DBR|Derby Road (Ipswich);DPT|Devonport;DEW|Dewsbury;DID|Didcot Parkway;DIG|Digby and Sowton;DMH|Dilton Marsh;DMG|Dinas (Rhondda);DNS|Dinas Powys;DGL|Dingle Road;DIN|Dingwall;DND|Dinsdale;DTG|Dinting;DSL|Disley;DIS|Diss;DOC|Dockyard (Devonport);DOD|Dodworth;DOL|Dolau;DLH|Doleham;DLG|Dolgarrog;DWD|Dolwyddelan;DON|Doncaster;DCH|Dorchester South;DCW|Dorchester West;DOR|Dore and Totley;DPD|Dorking (Deepdene);DKG|Dorking (Main);DKT|Dorking West;DMS|Dormans;DDG|Dorridge;DVH|Dove Holes;DVP|Dover Priory;DVC|Dovercourt;DVY|Dovey Junction;DOW|Downham Market;DRG|Drayton Green;DYP|Drayton Park;DRM|Drem;DRF|Driffield;DRI|Drigg;DTW|Droitwich Spa;DRO|Dronfield;DMC|Drumchapel;DFR|Drumfrochar;DRU|Drumgelloch;DMY|Drumry;DUD|Duddeston;DDP|Dudley Port;DFI|Duffield;DRN|Duirinish;DST|Duke Street;DUL|Dullingham;DBC|Dumbarton Central;DBE|Dumbarton East;DUM|Dumbreck;DMF|Dumfries;DMP|Dumpton Park;DUN|Dunbar;DBL|Dunblane;DCG|Duncraig;DEE|Dundee;DFE|Dunfermline City;DFL|Dunfermline Queen Margaret;DKD|Dunkeld and Birnam;DNL|Dunlop;DNO|Dunrobin Castle;DOT|Dunston;DNG|Dunton Green;DHM|Durham;DUR|Durrington-On-Sea;DYC|Dyce;DYF|Dyffryn Ardudwy;EAG|Eaglescliffe;EAL|Ealing Broadway;ERL|Earlestown;EAR|Earley;EAD|Earlsfield;ELD|Earlswood (Surrey);EWD|Earlswood (West Midlands);ECR|East Croydon;EDY|East Didsbury;EDW|East Dulwich;EFL|East Farleigh;EGF|East Garforth;EGR|East Grinstead;EKL|East Kilbride;ELT|East Linton;EML|East Malling;EMD|East Midlands Parkway;ETL|East Tilbury;EWR|East Worthing;EBN|Eastbourne;EBK|Eastbrook;EST|Easterhouse;ERA|Eastham Rake;ESL|Eastleigh;EGN|Eastrington;EBD|Ebbsfleet International;EBV|Ebbw Vale Parkway;EBB|Ebbw Vale Town;ECC|Eccles (Manchester);ECS|Eccles Road;ECL|Eccleston Park;EDL|Edale;EDN|Eden Park;EBR|Edenbridge (Kent);EBT|Edenbridge Town;EDG|Edge Hill;EDB|Edinburgh;EGY|Edinburgh Gateway;EDP|Edinburgh Park;EDR|Edmonton Green;EFF|Effingham Junction;EGG|Eggesford;EGH|Egham;EGT|Egton;EPH|Elephant and Castle;ELG|Elgin;ELP|Ellesmere Port;ELE|Elmers End;ESD|Elmstead Woods;ESW|Elmswell;ELR|Elsecar;ESM|Elsenham (Essex);ELS|Elstree and Borehamwood;ELW|Eltham;ELO|Elton and Orston;ELY|Ely;EMP|Emerson Park;EMS|Emsworth;ECP|Energlyn and Churchill Park;ENC|Enfield Chase;ENL|Enfield Lock;ENF|Enfield Town;ENT|Entwistle;EPS|Epsom (Surrey);EPD|Epsom Downs;ERD|Erdington;ERI|Eridge;ERH|Erith;ESH|Esher;EKB|Eskbank;EXR|Essex Road;ETC|Etchingham;EBA|Euxton Balshaw Lane;EVE|Evesham;EWE|Ewell East;EWW|Ewell West;EXC|Exeter Central;EXD|Exeter St David's;EXT|Exeter St Thomas;EXG|Exhibition Centre (Glasgow);EXM|Exmouth;EXN|Exton;EYN|Eynsford;FRB|Fairbourne;FRF|Fairfield;FRL|Fairlie;FRW|Fairwater;FCN|Falconwood;FKG|Falkirk Grahamston;FKK|Falkirk High;FOC|Falls Of Cruachan;FMR|Falmer;FAL|Falmouth Docks;FMT|Falmouth Town;FRM|Fareham;FNB|Farnborough (Main);FNN|Farnborough North;FNC|Farncombe;FNH|Farnham;FNR|Farningham Road;FNW|Farnworth;ZFD|Farringdon;FLD|Fauldhouse;FAV|Faversham;FGT|Faygate;FAZ|Fazakerley;FRN|Fearn;FEA|Featherstone;FLX|Felixstowe;FEL|Feltham;FNT|Feniton;FEN|Fenny Stratford;FER|Fernhill;FRY|Ferriby;FYS|Ferryside;FFA|Ffairfach;FIL|Filey;FIT|Filton Abbey Wood;FNY|Finchley Road and Frognal;FPK|Finsbury Park;FIN|Finstock;FSB|Fishbourne (Sussex);FSG|Fishersgate;FGH|Fishguard Harbour;FGW|Fishguard and Goodwick;FSK|Fiskerton;FZW|Fitzwilliam;FWY|Five Ways;FLE|Fleet;FLM|Flimby;FLN|Flint;FLT|Flitwick;FLI|Flixton;FLF|Flowery Field;FKC|Folkestone Central;FKW|Folkestone West;FOD|Ford;FOG|Forest Gate;FOH|Forest Hill;FBY|Formby;FOR|Forres;FRS|Forsinard;FTM|Fort Matilda;FTW|Fort William;FOK|Four Oaks;FOX|Foxfield;FXN|Foxton;FRT|Frant;FTN|Fratton;FRE|Freshfield;FFD|Freshford;FML|Frimley;FRI|Frinton-on-Sea;FZH|Frizinghall;FRD|Frodsham;FRO|Frome;FLW|Fulwell;FNV|Furness Vale;FZP|Furze Platt;GNB|Gainsborough Central;GBL|Gainsborough Lea Road;GAL|Galashiels;GCH|Garelochhead;GRF|Garforth;GGV|Gargrave;GAR|Garrowhill;GRS|Garscadden;GSD|Garsdale;GSN|Garston (Hertfordshire);GSW|Garswood;GRH|Gartcosh;GMG|Garth (Bridgend County);GTH|Garth (Powys);GVE|Garve;GST|Gathurst;GTY|Gatley;GTW|Gatwick Airport;GGJ|Georgemas Junction;GER|Gerrards Cross;GDP|Gidea Park;GFN|Giffnock;GIG|Giggleswick;GBD|Gilberdyke;GFF|Gilfach Fargoed;GIL|Gillingham (Dorset);GLM|Gillingham (Kent);GSC|Gilshochill;GIP|Gipsy Hill;GIR|Girvan;GLS|Glaisdale;GCW|Glan Conwy;GLC|Glasgow Central;GLQ|Glasgow Queen Street;GLH|Glasshoughton;GLZ|Glazebrook;GLE|Gleneagles;GLF|Glenfinnan;GLG|Glengarnock;GLT|Glenrothes with Thornton;GLO|Glossop;GCR|Gloucester;GLY|Glynde;GOB|Gobowen;GOD|Godalming;GDL|Godley;GDN|Godstone;GOE|Goldthorpe;GOF|Golf Street;GOL|Golspie;GOM|Gomshall;GMY|Goodmayes;GOO|Goole;GTR|Goostrey;GDH|Gordon Hill;GBG|Gorebridge;GOR|Goring and Streatley;GBS|Goring-By-Sea;GTO|Gorton;GPO|Gospel Oak;GRK|Gourock;GWN|Gowerton;GOX|Goxhill;GPK|Grange Park;GOS|Grange-Over-Sands;GTN|Grangetown (Cardiff);GRA|Grantham;GRT|Grateley;GVH|Gravelly Hill;GRV|Gravesend;GRY|Grays;GTA|Great Ayton;GRB|Great Bentley;GRC|Great Chesterford;GCT|Great Coates;GMV|Great Malvern;GMN|Great Missenden;GYM|Great Yarmouth;GNL|Green Lane;GNR|Green Road;GBK|Greenbank;GRL|Greenfaulds;GNF|Greenfield;GFD|Greenford;GNH|Greenhithe for Bluewater;GKC|Greenock Central;GKW|Greenock West;GNW|Greenwich;GEA|Gretna Green;GMD|Grimsby Docks;GMB|Grimsby Town;GRN|Grindleford;GMT|Grosmont;GRP|Grove Park;GUI|Guide Bridge;GLD|Guildford;GSY|Guiseley;GUN|Gunnersbury;GSL|Gunnislake;GNT|Gunton;GWE|Gwersyllt;GYP|Gypsy Lane;HAB|Habrough;HCB|Hackbridge;HKC|Hackney Central;HAC|Hackney Downs;HKW|Hackney Wick;HDM|Haddenham and Thame Parkway;HAD|Haddiscoe;HDF|Hadfield;HDW|Hadley Wood;HGF|Hag Fold;HGG|Haggerston;HAG|Hagley;HMY|Hairmyres;HAL|Hale (Manchester);HAS|Halesworth;HED|Halewood;HFX|Halifax;HLG|Hall Green;HLR|Hall Road;HID|Hall-I'-Th'-Wood;HAI|Halling;HWH|Haltwhistle;HMT|Ham Street;HME|Hamble;HNC|Hamilton Central;HNW|Hamilton West;HMM|Hammerton;HMD|Hampden Park (Sussex);HDH|Hampstead Heath;HMP|Hampton (London);HMC|Hampton Court;HMW|Hampton Wick;HIA|Hampton-In-Arden;HSD|Hamstead (Birmingham);HAM|Hamworthy;HND|Hanborough;HTH|Handforth;HAN|Hanwell;HPN|Hapton;HRL|Harlech;HDN|Harlesden;HRD|Harling Road;HLN|Harlington (Bedfordshire);HWM|Harlow Mill;HWN|Harlow Town;HRO|Harold Wood;HPD|Harpenden;HRM|Harrietsham;HGY|Harringay;HRY|Harringay Green Lanes;HRR|Harrington;HGT|Harrogate;HRW|Harrow and Wealdstone;HOH|Harrow-On-The-Hill;HTF|Hartford (Cheshire);HBY|Hartlebury;HPL|Hartlepool;HTW|Hartwood;HPQ|Harwich International;HWC|Harwich Town;HSL|Haslemere;HSK|Hassocks;HGS|Hastings;HTE|Hatch End;HAT|Hatfield (Herts);HAP|Hatfield Peverel;HFS|Hatfield and Stainforth;HSG|Hathersage;HTY|Hattersley;HTN|Hatton;HAV|Havant;HVN|Havenhouse;HVF|Haverfordwest;HWD|Hawarden;HWB|Hawarden Bridge;HKH|Hawkhead;HDB|Haydon Bridge;HYR|Haydons Road;HYS|Hayes (Kent);HAY|Hayes and Harlington;HYL|Hayle;HYM|Haymarket;HHE|Haywards Heath;HAZ|Hazel Grove;HBL|Headbolt Lane;HCN|Headcorn;HDY|Headingley;HDL|Headstone Lane;HDG|Heald Green;HLI|Healing;HHL|Heath High Level;HLL|Heath Low Level;HAF|Heathrow Terminal 4 (Rail Station Only);HWV|Heathrow Terminal 5 (Rail Station Only);HXX|Heathrow Terminals 2 and 3 (Rail Station Only);HTC|Heaton Chapel;HBD|Hebden Bridge;HEC|Heckington;HDE|Hedge End;HNF|Hednesford;HEI|Heighington;HLC|Helensburgh Central;HLU|Helensburgh Upper;HLD|Hellifield;HMS|Helmsdale;HSB|Helsby;HML|Hemel Hempstead;HEN|Hendon;HNG|Hengoed;HNL|Henley-In-Arden;HOT|Henley-On-Thames;HEL|Hensall;HFD|Hereford;HNB|Herne Bay;HNH|Herne Hill;HER|Hersham;HFE|Hertford East;HFN|Hertford North;HES|Hessle;HSW|Heswall;HEV|Hever;HEW|Heworth;HEX|Hexham;HYD|Heyford;HHB|Heysham Port;HIB|High Brooms;HST|High Street (Glasgow);HWY|High Wycombe;HGM|Higham;HIP|Highams Park;HIG|Highbridge and Burnham;HHY|Highbury and Islington;HTO|Hightown;HLB|Hildenborough;HLF|Hillfoot;HLE|Hillington East;HLW|Hillington West;HIL|Hillside;HLS|Hilsea;HYW|Hinchley Wood;HNK|Hinckley (Leics);HIN|Hindley;HNA|Hinton Admiral;HIT|Hitchin;HGR|Hither Green;HOC|Hockley;HBN|Hollingbourne;HCH|Holmes Chapel;HLM|Holmwood;HOL|Holton Heath;HHD|Holyhead;HLY|Holytown;HMN|Homerton;HYB|Honeybourne;HON|Honiton;HOY|Honley;HPA|Honor Oak Park;HOK|Hook;HOO|Hooton;HOP|Hope (Derbyshire);HPE|Hope (Flintshire);HPT|Hopton Heath;HRE|Horden;HOR|Horley;HBP|Hornbeam Park;HRN|Hornsey;HRS|Horsforth;HRH|Horsham;HSY|Horsley;HIR|Horton-In-Ribblesdale;HWI|Horwich Parkway;HSC|Hoscar;HGN|Hough Green;HOU|Hounslow;HOV|Hove;HXM|Hoveton and Wroxham;HWW|How Wood (Hertfordshire);HOW|Howden;HOZ|Howwood (Renfrewshire);HOX|Hoxton;HYK|Hoylake;HBB|Hubberts Bridge;HKN|Hucknall;HUD|Huddersfield;HUL|Hull;HUP|Humphrey Park;HCT|Huncoat;HGD|Hungerford;HUB|Hunmanby;HUN|Huntingdon;HNT|Huntly;HNX|Hunts Cross;HUR|Hurst Green;HUT|Hutton Cranswick;HUY|Huyton;HYC|Hyde Central;HYT|Hyde North;HKM|Hykeham;HYN|Hyndland;HYH|Hythe (Essex);IFI|Ifield;IFD|Ilford;ILN|Ilkeston;ILK|Ilkley;IMW|Imperial Wharf;INC|Ince (Manchester);INE|Ince and Elton (Cheshire);INT|Ingatestone;INS|Insch;IGD|Invergordon;ING|Invergowrie;INK|Inverkeithing;INP|Inverkip;INV|Inverness;IVA|Inverness Airport;INH|Invershin;INR|Inverurie;IPS|Ipswich;IRL|Irlam;IRV|Irvine;ISL|Isleworth;ISP|Islip;IVR|Iver;IVY|Ivybridge;JCH|James Cook University Hospital;JEQ|Jewellery Quarter;JOH|Johnston (Pembs);JHN|Johnstone (Renfrewshire);JOR|Jordanhill;KSL|Kearsley (Manchester);KSN|Kearsney (Kent);KEI|Keighley;KEH|Keith;KEL|Kelvedon;KVD|Kelvindale;KEM|Kemble;KMH|Kempston Hardwick;KMP|Kempton Park Racecourse;KMS|Kemsing;KML|Kemsley;KEN|Kendal;KNW|Kenilworth;KLY|Kenley;KNE|Kennett;KNS|Kennishead;KNL|Kensal Green;KNR|Kensal Rise;KPA|Kensington Olympia;KTH|Kent House;KTN|Kentish Town;KTW|Kentish Town West;KNT|Kenton;KBK|Kents Bank;KET|Kettering;KWB|Kew Bridge;KWG|Kew Gardens;KEY|Keyham;KYN|Keynsham;KDB|Kidbrooke;KID|Kidderminster;KDG|Kidsgrove;KWL|Kidwelly;KBN|Kilburn High Road;KLD|Kildale;KIL|Kildonan;KGT|Kilgetty;KMK|Kilmarnock;KLM|Kilmaurs;KPT|Kilpatrick;KWN|Kilwinning;KBC|Kinbrace;KGM|Kingham;KGH|Kinghorn;KGL|Kings Langley;KLN|Kings Lynn;KNN|Kings Norton;KGN|Kings Nympton;KGP|Kings Park;KGS|Kings Sutton;KGE|Kingsknowe;KNG|Kingston;KND|Kingswood;KIN|Kingussie;KIT|Kintbury;KTR|Kintore;KBX|Kirby Cross;KKS|Kirk Sandall;KIR|Kirkby (Merseyside);KSW|Kirkby Stephen;KBF|Kirkby-In-Furness;KKB|Kirkby-in-Ashfield;KDY|Kirkcaldy;KRK|Kirkconnel;KKD|Kirkdale;KKM|Kirkham and Wesham;KKH|Kirkhill;KKN|Kirknewton;KLF|Kirkstall Forge;KWD|Kirkwood;KTL|Kirton Lindsey;KIV|Kiveton Bridge;KVP|Kiveton Park;KNA|Knaresborough;KBW|Knebworth;KNI|Knighton;KCK|Knockholt;KNO|Knottingley;KNU|Knucklas;KNF|Knutsford;KYL|Kyle Of Lochalsh;LDY|Ladybank;LAD|Ladywell;LAI|Laindon;LRG|Lairg;LKE|Lake;LAK|Lakenheath;LAM|Lamphey;LNK|Lanark;LAN|Lancaster;LAC|Lancing;LAW|Landywood;LGB|Langbank;LHO|Langho;LNY|Langley (Berks);LGG|Langley Green;LGM|Langley Mill;LGS|Langside;LGW|Langwathby;LAG|Langwith-Whaley Thorns;LAP|Lapford;LPW|Lapworth;LBT|Larbert;LAR|Largs;LRH|Larkhall;LAU|Laurencekirk;LWH|Lawrence Hill;LAY|Layton (Lancs);LZB|Lazonby and Kirkoswald;LEB|Lea Bridge;LEG|Lea Green;LEH|Lea Hall;LEA|Leagrave;LHM|Lealholm;LMS|Leamington Spa;LSW|Leasowe;LHD|Leatherhead;LED|Ledbury;LEE|Lee (London);LDS|Leeds;LEI|Leicester;LIH|Leigh (Kent);LES|Leigh-On-Sea;LBZ|Leighton Buzzard;LEL|Lelant;LTS|Lelant Saltings;LEN|Lenham;LNZ|Lenzie;LEO|Leominster;LET|Letchworth Garden City;LEU|Leuchars (For St. Andrews);LEV|Leven;LVM|Levenshulme;LWS|Lewes;LEW|Lewisham;LEY|Leyland;LEM|Leyton Midland Road;LER|Leytonstone High Road;LIC|Lichfield City;LTV|Lichfield Trent Valley;LID|Lidlington;LHS|Limehouse;LCN|Lincoln;LFD|Lingfield;LGD|Lingwood;LIN|Linlithgow;LIP|Liphook;LSK|Liskeard;LIS|Liss;LVT|Lisvane and Thornhill;LTK|Little Kimble;LTT|Little Sutton;LTL|Littleborough;LIT|Littlehampton;LVN|Littlehaven;LTP|Littleport;LVC|Liverpool Central;LVJ|Liverpool James Street;LIV|Liverpool Lime Street;LPY|Liverpool South Parkway;LSN|Livingston North;LVG|Livingston South;LLA|Llanaber;LBR|Llanbedr;LLT|Llanbister Road;LNB|Llanbradach;LLN|Llandaf;LDN|Llandanwg;LLC|Llandecwyn;LLL|Llandeilo;LLV|Llandovery;LLO|Llandrindod;LLD|Llandudno;LLJ|Llandudno Junction;LLI|Llandybie;LLE|Llanelli;LLF|Llanfairfechan;LPG|Llanfairpwll;LLG|Llangadog;LLM|Llangammarch;LLH|Llangennech;LGO|Llangynllo;LLR|Llanharan;LTH|Llanhilleth;LLS|Llanishen;LWR|Llanrwst;LAS|Llansamlet;LWM|Llantwit Major;LNR|Llanwrda;LNW|Llanwrtyd;LLW|Llwyngwril;LLY|Llwynypia;LHA|Loch Awe;LHE|Loch Eil Outward Bound;LCL|Lochailort;LCS|Locheilside;LCG|Lochgelly;LCC|Lochluichart;LHW|Lochwinnoch;LOC|Lockerbie;LCK|Lockwood;BFR|London Blackfriars;LBG|London Bridge;CST|London Cannon Street;CHX|London Charing Cross;EUS|London Euston;FST|London Fenchurch Street;LOF|London Fields;KGX|London Kings Cross;LST|London Liverpool Street;MYB|London Marylebone;PAD|London Paddington;LRB|London Road (Brighton);LRD|London Road (Guildford);STP|London St Pancras International;VIC|London Victoria;WAT|London Waterloo;WAE|London Waterloo East;LBK|Long Buckby;LGE|Long Eaton;LPR|Long Preston;LGK|Longbeck;LOB|Longbridge;LNG|Longcross;LGF|Longfield;LND|Longniddry;LPT|Longport;LGN|Longton;LOO|Looe;LOT|Lostock;LTG|Lostock Gralam;LOH|Lostock Hall;LOS|Lostwithiel;LBO|Loughborough;LGJ|Loughborough Junction;LMR|Low Moor;LOW|Lowdham;LSY|Lower Sydenham;LWT|Lowestoft;LUD|Ludlow;LUT|Luton;LTN|Luton Airport Parkway;LUX|Luxulyan;LYD|Lydney;LYE|Lye (West Midlands);LYP|Lymington Pier;LYT|Lymington Town;LYC|Lympstone Commando;LYM|Lympstone Village;LTM|Lytham;MAC|Macclesfield;MCN|Machynlleth;MST|Maesteg;MEW|Maesteg (Ewenny Road);MAG|Maghull;MNS|Maghull North;MDN|Maiden Newton;MAI|Maidenhead;MDB|Maidstone Barracks;MDE|Maidstone East;MDW|Maidstone West;MAL|Malden Manor;MLG|Mallaig;MLT|Malton;MVL|Malvern Link;MIA|Manchester Airport;MCO|Manchester Oxford Road;MAN|Manchester Piccadilly;MCV|Manchester Victoria;MNE|Manea;MNG|Manningtree;MNP|Manor Park;MNR|Manor Road;MRB|Manorbier;MAS|Manors;MFT|Mansfield;MSW|Mansfield Woodhouse;MCH|March;MRN|Marden (Kent);MAR|Margate;MHR|Market Harborough;MKR|Market Rasen;MNC|Markinch;MKT|Marks Tey;MLW|Marlow;MPL|Marple;MSN|Marsden (Yorks);MBT|Marsh Barton;MSK|Marske;MGN|Marston Green;MTM|Martin Mill;MAO|Martins Heron;MTO|Marton;MYH|Maryhill;MYL|Maryland;MRY|Maryport;MAT|Matlock;MTB|Matlock Bath;MAU|Mauldeth Road;MAX|Maxwell Park;MAY|Maybole;MZH|Maze Hill;MHS|Meadowhall;MEL|Meldreth;MKM|Melksham;MES|Melton (Suffolk);MMO|Melton Mowbray;MEN|Menheniot;MNN|Menston;MEO|Meols;MEC|Meols Cop;MEP|Meopham;MRW|Meridian Water;MEY|Merryton;MHM|Merstham;MER|Merthyr Tydfil;MEV|Merthyr Vale;MGM|Metheringham;MCE|MetroCentre;MEX|Mexborough;MIC|Micheldever;MIK|Micklefield;MBR|Middlesbrough;MDL|Middlewood;MDG|Midgham;MLF|Milford (Surrey);MFH|Milford Haven;MLH|Mill Hill (Lancs);MIL|Mill Hill Broadway;MLB|Millbrook (Bedfordshire);MBK|Millbrook (Hants);MIN|Milliken Park;MLM|Millom;MIH|Mills Hill (Manchester);MLN|Milngavie;MKC|Milton Keynes Central;MFF|Minffordd;MSR|Minster;MIR|Mirfield;MIS|Mistley;MTC|Mitcham Eastfields;MIJ|Mitcham Junction;MOB|Mobberley;MON|Monifieth;MRS|Monks Risborough;MTP|Montpelier;MTS|Montrose;MRF|Moorfields;MOG|Moorgate;MSD|Moorside;MRP|Moorthorpe;MRR|Morar;MRD|Morchard Road;MDS|Morden South;MCM|Morecambe;MTN|Moreton (Dorset);MRT|Moreton (Merseyside);MIM|Moreton-In-Marsh;MFA|Morfa Mawddach;MLY|Morley;MPT|Morpeth;MOR|Mortimer;MTL|Mortlake;MSS|Moses Gate;MOS|Moss Side;MSL|Mossley (Manchester);MSH|Mossley Hill;MPK|Mosspark;MSO|Moston;MTH|Motherwell;MOT|Motspur Park;MTG|Mottingham;DBG|Mottisfont and Dunbridge;MLD|Mouldsworth;MCB|Moulsecoomb;MFL|Mount Florida;MTV|Mount Vernon;MTA|Mountain Ash;MOO|Muir Of Ord;MUI|Muirend;MUB|Musselburgh;MYT|Mytholmroyd;NFN|Nafferton;NLS|Nailsea and Backwell;NRN|Nairn;NAN|Nantwich;NAR|Narberth;NBR|Narborough;NVR|Navigation Road;NTH|Neath;NMT|Needham Market;NEI|Neilston;NEL|Nelson;NES|Neston;NET|Netherfield;NRT|Nethertown;NTL|Netley;NBA|New Barnet;NBC|New Beckenham;NBN|New Brighton;NCE|New Clee;NWX|New Cross;NXG|New Cross Gate;NCK|New Cumnock;NEH|New Eltham;NHL|New Holland;NHE|New Hythe;NLN|New Lane;NEM|New Malden;NMC|New Mills Central;NMN|New Mills Newtown;NWM|New Milton;NPD|New Pudsey;NSG|New Southgate;NCT|Newark Castle;NNG|Newark Northgate;NBE|Newbridge;NBY|Newbury;NRC|Newbury Racecourse;NCL|Newcastle;NCO|Newcourt;NEW|Newcraighall;NVH|Newhaven Harbour;NVN|Newhaven Town;NGT|Newington;NMK|Newmarket;NWE|Newport (Essex);NWP|Newport (South Wales);NQY|Newquay;NWH|Newsham;NSD|Newstead;NTN|Newton (Lanark);NTA|Newton Abbot;NAY|Newton Aycliffe;NWN|Newton For Hyde;NTC|Newton St Cyres;NLW|Newton-Le-Willows;NOA|Newton-On-Ayr;NEG|Newtongrange;NWR|Newtonmore;NWT|Newtown (Powys);NNP|Ninian Park;NIT|Nitshill;NBT|Norbiton;NRB|Norbury;NSB|Normans Bay;NOR|Normanton;NBW|North Berwick;NCM|North Camp;NDL|North Dulwich;NFA|North Fambridge;NLR|North Llanrwst;NQU|North Queensferry;NRD|North Road (Darlington);NSH|North Sheen;NWA|North Walsham;NWB|North Wembley;NTR|Northallerton;NMP|Northampton;NFD|Northfield;NFL|Northfleet;NLT|Northolt Park;NUM|Northumberland Park;NWI|Northwich;NRW|Norwich;NWD|Norwood Junction;NOT|Nottingham;NUN|Nuneaton;NHD|Nunhead;NNT|Nunthorpe;NUT|Nutbourne;NUF|Nutfield;OKN|Oakengates;OKM|Oakham;OKL|Oakleigh Park;OBN|Oban;OCK|Ockendon;OLY|Ockley;OKE|Okehampton;OHL|Old Hill;ORN|Old Roan;OLD|Old Street;OLF|Oldfield Park;OLT|Olton;ORE|Ore;OMS|Ormskirk;ORP|Orpington;ORR|Orrell;OPK|Orrell Park;OTF|Otford;OUN|Oulton Broad North;OUS|Oulton Broad South;OUT|Outwood;OVE|Overpool;OVR|Overton;OXN|Oxenholme Lake District;OXF|Oxford;OXP|Oxford Parkway;OXS|Oxshott;OXT|Oxted;PDW|Paddock Wood;PDG|Padgate;PGN|Paignton;PCN|Paisley Canal;PYG|Paisley Gilmour Street;PYJ|Paisley St James;PAL|Palmers Green;PAN|Pangbourne;PNL|Pannal;PTF|Pantyffynnon;PAR|Par;PBL|Parbold;PKT|Park Street;PKS|Parkstone (Dorset);PSN|Parson Street;PTK|Partick;PRN|Parton;PWY|Patchway;PAT|Patricroft;PTT|Patterton;PEA|Peartree;PMR|Peckham Rye;PEG|Pegswood;PEM|Pemberton;PBY|Pembrey and Burry Port;PMB|Pembroke;PMD|Pembroke Dock;PNY|Pen-Y-Bont (Mid Wales);PNA|Penally;PEN|Penarth;PCD|Pencoed;PGM|Pengam;PNE|Penge East;PNW|Penge West;PHG|Penhelig;PNS|Penistone;PKG|Penkridge;PMW|Penmaenmawr;PNM|Penmere;PER|Penrhiwceiber;PRH|Penrhyndeudraeth;PNR|Penrith (North Lakes);PYN|Penryn (Cornwall);PES|Pensarn (Gwynedd);PHR|Penshurst;PTB|Pentre-Bach;PNC|Penychain;PNF|Penyffordd;PNZ|Penzance;PRW|Perranwell;PRY|Perry Barr;PSH|Pershore;PTH|Perth;PBO|Peterborough;PTR|Petersfield;PET|Petts Wood;PEB|Pevensey Bay;PEV|Pevensey and Westham;PEW|Pewsey;PIL|Pilning;PIN|Pinhoe;PIT|Pitlochry;PSE|Pitsea;PLS|Pleasington;PLK|Plockton;PLC|Pluckley;PLM|Plumley;PMP|Plumpton;PLU|Plumstead;PLY|Plymouth;POK|Pokesdown;PLG|Polegate;PSW|Polesworth;PWE|Pollokshaws East;PWW|Pollokshaws West;PLE|Pollokshields East;PLW|Pollokshields West;PMT|Polmont;POL|Polsloe Bridge;PON|Ponders End;PYP|Pont-y-Pant;PTD|Pontarddulais;PFR|Pontefract Baghill;PFM|Pontefract Monkhill;POT|Pontefract Tanshelf;PLT|Pontlottyn;PYC|Pontyclun;PPL|Pontypool and New Inn;PPD|Pontypridd;POO|Poole;POP|Poppleton;PTG|Port Glasgow;PSL|Port Sunlight;PTA|Port Talbot Parkway;PTC|Portchester;POR|Porth;PTM|Porthmadog;PLN|Portlethen;PLD|Portslade;PMA|Portsmouth Arms;PMH|Portsmouth Harbour;PMS|Portsmouth and Southsea;PRI|Portway Park and Ride;PPK|Possilpark and Parkhouse;PBR|Potters Bar;PFY|Poulton-Le-Fylde;PYT|Poynton;PRS|Prees;PSC|Prescot;PRT|Prestatyn;PRB|Prestbury;PRE|Preston (Lancs);PRP|Preston Park;PST|Prestonpans;PRA|Prestwick International Airport;PTW|Prestwick Town;PTL|Priesthill and Darnley;PRR|Princes Risborough;PRL|Prittlewell;PRU|Prudhoe;PUL|Pulborough;PFL|Purfleet;PUR|Purley;PUO|Purley Oaks;PUT|Putney;PWL|Pwllheli;PYE|Pye Corner;PYL|Pyle;QYD|Quakers Yard;QBR|Queenborough;QPK|Queens Park (Glasgow);QPW|Queens Park (London);QRP|Queens Road (Peckham);QRB|Queenstown Road (Battersea);QUI|Quintrell Downs;RDF|Radcliffe (Nottinghamshire);RDT|Radlett;RAD|Radley;RDR|Radyr;RNF|Rainford;RNM|Rainham (Essex);RAI|Rainham (Kent);RNH|Rainhill;RAM|Ramsgate;RGW|Ramsgreave and Wilpshire;RAN|Rannoch;RAU|Rauceby;RAV|Ravenglass for Eskdale;RVB|Ravensbourne;RVN|Ravensthorpe;RWC|Rawcliffe;RLG|Rayleigh;RAY|Raynes Park;RDG|Reading;RGP|Reading Green Park;RDW|Reading West;REC|Rectory Road;RDB|Redbridge;RCC|Redcar Central;RCE|Redcar East;RDN|Reddish North;RDS|Reddish South;RDC|Redditch;RDH|Redhill;RDA|Redland;RED|Redruth;RHM|Reedham (London);REE|Reedham (Norfolk);REI|Reigate;RTN|Renton;RSN|Reston;RET|Retford;RHI|Rhiwbina;RIA|Rhoose Cardiff International Airport;RHO|Rhosneigr;RHL|Rhyl;RHY|Rhymney;RHD|Ribblehead;RIL|Rice Lane;RMD|Richmond (London);RIC|Rickmansworth;RDD|Riddlesdown;RID|Ridgmont;RDM|Riding Mill;RCA|Risca and Pontymister;RIS|Rishton;RBR|Robertsbridge;RRN|Robroyston;ROB|Roby;RCD|Rochdale;ROC|Roche;RTR|Rochester;RFD|Rochford;RFY|Rock Ferry;ROG|Rogart;ROR|Rogerstone;ROL|Rolleston;RMB|Roman Bridge;RMF|Romford;RML|Romiley;ROM|Romsey;ROO|Roose;RSG|Rose Grove;RSH|Rose Hill Marple;ROS|Rosyth;RMC|Rotherham Central;ROE|Rotherhithe;RNR|Roughton Road;RLN|Rowlands Castle;ROW|Rowley Regis;RYB|Roy Bridge;RYN|Roydon;RYS|Royston;RUA|Ruabon;RUF|Rufford;RUG|Rugby;RGT|Rugeley Town;RGL|Rugeley Trent Valley;RUN|Runcorn;RUE|Runcorn East;RKT|Ruskington;RUS|Ruswarp;RUT|Rutherglen;RYD|Ryde Esplanade;RYP|Ryde Pier Head;RYR|Ryde St Johns Road;RRB|Ryder Brow;RYE|Rye (Sussex);RYH|Rye House;SFD|Salford Central;SLD|Salford Crescent;SAF|Salfords (Surrey);SAH|Salhouse;SAL|Salisbury;SAE|Saltaire;STS|Saltash;SLB|Saltburn;SLT|Saltcoats;SAM|Saltmarshe;SLW|Salwick;SNA|Sandal and Agbrigg;SDB|Sandbach;SNR|Sanderstead;SDL|Sandhills;SND|Sandhurst (Berks);SDG|Sandling;SAN|Sandown;SDP|Sandplace;SAD|Sandwell and Dudley;SDW|Sandwich;SDY|Sandy;SNK|Sankey For Penketh;SQH|Sanquhar;SRR|Sarn;SDF|Saundersfoot;SDR|Saunderton;SAW|Sawbridgeworth;SXY|Saxilby;SAX|Saxmundham;SCA|Scarborough;SCT|Scotscalder;SCH|Scotstounhill;SCU|Scunthorpe;SML|Sea Mills;SEF|Seaford (Sussex);SFL|Seaforth and Litherland;SEA|Seaham;SEM|Seamer;SSC|Seascale;SEC|Seaton Carew;SEJ|Seaton Delaval;SRG|Seer Green and Jordans;SBY|Selby;SRS|Selhurst;SEL|Sellafield;SEG|Selling;SLY|Selly Oak;SET|Settle;SVK|Seven Kings;SVS|Seven Sisters;SEV|Sevenoaks;SVB|Severn Beach;STJ|Severn Tunnel Junction;SDE|Shadwell;SFR|Shalford (Surrey);SHN|Shanklin;SFI|Shawfair;SHW|Shawford;SHL|Shawlands;SSS|Sheerness-On-Sea;SHF|Sheffield;SED|Shelford (Cambs);SNF|Shenfield;SEN|Shenstone;SPB|Shepherd's Bush;SPH|Shepherds Well;SPY|Shepley;SHP|Shepperton;STH|Shepreth;SHE|Sherborne;SIE|Sherburn-In-Elmet;SHM|Sheringham;SLS|Shettleston;SDM|Shieldmuir;SFN|Shifnal;SHD|Shildon;SHI|Shiplake;SHY|Shipley (Yorks);SPP|Shippea Hill;SIP|Shipton;SHB|Shirebrook;SHH|Shirehampton;SRO|Shireoaks;SRL|Shirley;SRY|Shoeburyness;SHO|Sholing;SDC|Shoreditch High Street;SEH|Shoreham (Kent);SSE|Shoreham-By-Sea;SRT|Shortlands;SHT|Shotton;SHS|Shotts;SHR|Shrewsbury;SID|Sidcup;SIL|Sileby;SIC|Silecroft;SLK|Silkstone Common;SLV|Silver Street;SVR|Silverdale;SIN|Singer;SIT|Sittingbourne;SKG|Skegness;SKE|Skewen;SKI|Skipton;SGR|Slade Green;SWT|Slaithwaite;SLA|Slateford;SLR|Sleaford;SLH|Sleights;SLO|Slough;SMA|Small Heath;SAB|Smallbrook Junction;SGB|Smethwick Galton Bridge;SMR|Smethwick Rolfe Street;SMB|Smithy Bridge;SNI|Snaith;SDA|Snodland;SWO|Snowdown;SOJ|Soham;SOR|Sole Street;SOL|Solihull;SYT|Somerleyton;SAT|South Acton;SBK|South Bank;SBM|South Bermondsey;SCY|South Croydon;SES|South Elmsall;SGN|South Greenford;SGL|South Gyle;SOH|South Hampstead;SOK|South Kenton;SMO|South Merton;SOM|South Milford;SRU|South Ruislip;STO|South Tottenham;SWS|South Wigston;SOF|South Woodham Ferrers;STL|Southall;SOA|Southampton Airport Parkway;SOU|Southampton Central;SOB|Southbourne;SBU|Southbury;SEE|Southease;SIA|Southend Airport;SOC|Southend Central;SOE|Southend East;SOV|Southend Victoria;SMN|Southminster;SOP|Southport;SWK|Southwick;SOW|Sowerby Bridge;SPA|Spalding;SBR|Spean Bridge;SPI|Spital;SPO|Spondon;SPN|Spooner Row;SRI|Spring Road;SPR|Springburn;SPF|Springfield;SQU|Squires Gate;SAA|St Albans Abbey;SAC|St Albans City;SAR|St Andrews Road;SAS|St Annes-On-The-Sea;SAU|St Austell;SBS|St Bees;SBF|St Budeaux Ferry Road;SBV|St Budeaux Victoria Road;SCR|St Columb Road;SDN|St Denys;SER|St Erth;SGM|St Germans;SNH|St Helens Central;SHJ|St Helens Junction;SIH|St Helier (London);SIV|St Ives (Cornwall);SJP|St James Park (Exeter);SJS|St James Street (Walthamstow);SAJ|St Johns (London);SKN|St Keyne Wishing Well Halt;SLQ|St Leonards Warrior Square;SMT|St Margarets (Herts);SMG|St Margarets (London);SMY|St Mary Cray;STM|St Michaels;SNO|St Neots;STA|Stafford;SNS|Staines;SLL|Stallingborough;SYB|Stalybridge;SMD|Stamford (Lincs);SMH|Stamford Hill;SFO|Stanford-Le-Hope;SNT|Stanlow and Thornton [note 1];SSD|Stansted Airport;SST|Stansted Mountfitchet;SPU|Staplehurst;SRD|Stapleton Road;SBE|Starbeck;SCS|Starcross;SVL|Staveley (Cumbria);SCF|Stechford;SON|Steeton and Silsden;SPS|Stepps;SVG|Stevenage;STV|Stevenston;SWR|Stewartby;STT|Stewarton;STG|Stirling;SPT|Stockport;SKS|Stocksfield;SSM|Stocksmoor;STK|Stockton;SKM|Stoke Mandeville;SKW|Stoke Newington;SOT|Stoke-On-Trent;SNE|Stone (Staffs);SCG|Stone Crossing;SBP|Stonebridge Park;SOG|Stonegate;STN|Stonehaven;SHU|Stonehouse;SNL|Stoneleigh;SBJ|Stourbridge Junction;SBT|Stourbridge Town;SOI|Stow;SMK|Stowmarket;STR|Stranraer;SRA|Stratford (London);SFA|Stratford International;SAV|Stratford-Upon-Avon;STY|Stratford-upon-Avon Parkway;STC|Strathcarron;STW|Strawberry Hill;STE|Streatham (Greater London);SRC|Streatham Common;SRH|Streatham Hill;SHC|Streethouse;SRN|Strines;STF|Stromeferry;SOO|Strood (Kent);STD|Stroud (Gloucs);STU|Sturry;SYA|Styal;SUY|Sudbury (Suffolk);SDH|Sudbury Hill Harrow;SUD|Sudbury and Harrow Road;SUG|Sugar Loaf;SUM|Summerston;SUU|Sunbury;SUN|Sunderland;SUP|Sundridge Park;SNG|Sunningdale;SNY|Sunnymeads;SUR|Surbiton;SQE|Surrey Quays;SUO|Sutton (London);SUT|Sutton Coldfield;SUC|Sutton Common;SPK|Sutton Parkway;SWL|Swale;SAY|Swanley;SWM|Swanscombe;SWA|Swansea;SNW|Swanwick;SWY|Sway;SWG|Swaythling;SWD|Swinderby;SWI|Swindon (Wilts);SWE|Swineshead;SNN|Swinton (Manchester);SWN|Swinton (South Yorks);SYD|Sydenham (London);SYH|Sydenham Hill;SYL|Syon Lane;SYS|Syston;TAC|Tackley;TAD|Tadworth;TAF|Taffs Well;TAI|Tain;TLC|Tal-y-Cafn;TAL|Talsarnau;TLB|Talybont;TAB|Tame Bridge Parkway;TAM|Tamworth;TAP|Taplow;TAT|Tattenham Corner;TAU|Taunton;TAY|Taynuilt;TED|Teddington;TEA|Teesside Airport [note 1];TGM|Teignmouth;TFC|Telford Central;TMC|Templecombe;TEN|Tenby;TEY|Teynham;THD|Thames Ditton;THP|Thanet Parkway;THA|Thatcham;THH|Thatto Heath;THW|The Hawthorns;TLK|The Lakes (Warks);THE|Theale;TEO|Theobalds Grove;TTF|Thetford;THI|Thirsk;TBY|Thornaby;TNN|Thorne North;TNS|Thorne South;THO|Thornford;THB|Thornliebank;TNA|Thornton Abbey;TTH|Thornton Heath;THT|Thorntonhall;TPB|Thorpe Bay;TPC|Thorpe Culvert;TLS|Thorpe-le-Soken;TBD|Three Bridges;TOK|Three Oaks;THU|Thurgarton;THC|Thurnscoe;THS|Thurso;TRS|Thurston;TIL|Tilbury Town;THL|Tile Hill;TLH|Tilehurst;TIP|Tipton;TIR|Tir-Phil;TIS|Tisbury;TVP|Tiverton Parkway;TOD|Todmorden;TOL|Tolworth;TPN|Ton Pentre;TON|Tonbridge;TDU|Tondu;TNF|Tonfanau;TNP|Tonypandy;TOO|Tooting;TOP|Topsham;TQY|Torquay;TRR|Torre;TOT|Totnes;TCR|Tottenham Court Road;TOM|Tottenham Hale;TTN|Totton;TWN|Town Green;TRA|Trafford Park;TRF|Trefforest;TRE|Trefforest Estate;TRH|Trehafod;TRB|Treherbert;TRY|Treorchy;TRM|Trimley;TRI|Tring;TRD|Troed-Y-Rhiw;TRN|Troon;TRO|Trowbridge;TRU|Truro;TUL|Tulloch;TUH|Tulse Hill;TBW|Tunbridge Wells;TUR|Turkey Street;TUT|Tutbury and Hatton;TWB|Tweedbank;TWI|Twickenham;TWY|Twyford;TYC|Ty Croes;TGS|Ty Glas;TYG|Tygwyn;TYL|Tyndrum Lower;TYS|Tyseley;TYW|Tywyn;UCK|Uckfield;UDD|Uddingston;ULC|Ulceby;ULL|Ulleskelf;ULV|Ulverston;UMB|Umberleigh;UNI|University (Birmingham);UHA|Uphall;UPL|Upholland;UPM|Upminster;UPH|Upper Halliford;UHL|Upper Holloway;UTY|Upper Tyndrum;UWL|Upper Warlingham;UPT|Upton (Merseyside);UPW|Upwey;URM|Urmston;UTT|Uttoxeter;VAL|Valley;VXH|Vauxhall;VIR|Virginia Water;WDO|Waddon;WAD|Wadhurst;WFL|Wainfleet;WKK|Wakefield Kirkgate;WKF|Wakefield Westgate;WKD|Walkden;WLG|Wallasey Grove Road;WLV|Wallasey Village;WLT|Wallington;WAF|Wallyford;WAM|Walmer;WSL|Walsall;WDN|Walsden;WLC|Waltham Cross;WHC|Walthamstow Central;WMW|Walthamstow Queen's Road;WAO|Walton (Merseyside);WAL|Walton-On-Thames;WON|Walton-on-the-Naze;WAN|Wanborough;WSW|Wandsworth Common;WWR|Wandsworth Road;WNT|Wandsworth Town;WNP|Wanstead Park;WPE|Wapping;WBL|Warblington;WAR|Ware (Herts);WRM|Wareham (Dorset);WGV|Wargrave;WMN|Warminster;WNH|Warnham;WBQ|Warrington Bank Quay;WAC|Warrington Central;WAW|Warrington West;WRW|Warwick;WRP|Warwick Parkway;WTO|Water Orton;WBC|Waterbeach;WTR|Wateringbury;WLO|Waterloo (Merseyside);WFH|Watford High Street;WFJ|Watford Junction;WFN|Watford North;WTG|Watlington;WAS|Watton-At-Stone;WNG|Waun-gron Park;WAV|Wavertree Technology Park;WEE|Weeley;WET|Weeton;WMG|Welham Green;WLI|Welling;WEL|Wellingborough;WLN|Wellington (Shropshire);WLP|Welshpool;WGC|Welwyn Garden City;WLW|Welwyn North;WEM|Wem;WMB|Wembley Central;WCX|Wembley Stadium;WMS|Wemyss Bay;WND|Wendover;WNN|Wennington;WSA|West Allerton;WBP|West Brompton;WBY|West Byfleet;WCL|West Calder;WCY|West Croydon;WDT|West Drayton;WDU|West Dulwich;WEA|West Ealing;WEH|West Ham;WHD|West Hampstead;WHP|West Hampstead Thameslink;WHR|West Horndon;WKB|West Kilbride;WKI|West Kirby;WMA|West Malling;WNW|West Norwood;WRU|West Ruislip;WRN|West Runton;WLD|West St Leonards;WSU|West Sutton;WWI|West Wickham;WWO|West Worthing;WSB|Westbury;WCF|Westcliff;WCB|Westcombe Park;WHA|Westenhanger;WTA|Wester Hailes;WFI|Westerfield;WES|Westerton;WGA|Westgate-On-Sea;WHG|Westhoughton;WNM|Weston Milton;WSM|Weston-Super-Mare;WRL|Wetheral;WYB|Weybridge;WEY|Weymouth;WBR|Whaley Bridge;WHE|Whalley (Lancashire);WTS|Whatstandwell;WFF|Whifflet;WHM|Whimple;WNL|Whinhill;WHN|Whiston;WTB|Whitby;WHT|Whitchurch (Cardiff);WCH|Whitchurch (Hampshire);WTC|Whitchurch (Shropshire);WHL|White Hart Lane;WNY|White Notley;ZLW|Whitechapel;WCR|Whitecraigs;WTH|Whitehaven;WTL|Whitland;WBD|Whitley Bridge;WTE|Whitlocks End;WHI|Whitstable;WLE|Whittlesea;WLF|Whittlesford Parkway;WTN|Whitton (London);WWL|Whitwell (Derbyshire);WHY|Whyteleafe;WHS|Whyteleafe South;WCK|Wick;WIC|Wickford;WCM|Wickham Market;WDD|Widdrington;WID|Widnes;WMR|Widney Manor;WGN|Wigan North Western;WGW|Wigan Wallgate;WGT|Wigton;WMI|Wildmill;WIJ|Willesden Junction;WLM|Williamwood;WIL|Willington;WMC|Wilmcote;WML|Wilmslow;WNE|Wilnecote (Staffs);WIM|Wimbledon;WBO|Wimbledon Chase;WSE|Winchelsea;WIN|Winchester;WNF|Winchfield;WIH|Winchmore Hill;WDM|Windermere;WNC|Windsor and Eton Central;WNR|Windsor and Eton Riverside;WNS|Winnersh;WTI|Winnersh Triangle;WSF|Winsford;WSH|Wishaw;WTM|Witham;WTY|Witley;WTT|Witton (West Midlands);WVF|Wivelsfield;WIV|Wivenhoe;WOB|Woburn Sands;WOK|Woking;WKM|Wokingham;WOH|Woldingham;WVH|Wolverhampton;WOL|Wolverton;WOM|Wombwell;WDE|Wood End;WST|Wood Street;WDB|Woodbridge;WGR|Woodgrange Park;WDL|Woodhall;WDH|Woodhouse;WDS|Woodlesford;WLY|Woodley;WME|Woodmansterne;WSR|Woodsmoor;WOO|Wool;WLS|Woolston;WWC|Woolwich;WWA|Woolwich Arsenal;WWD|Woolwich Dockyard;WWW|Wootton Wawen;WOF|Worcester Foregate Street;WCP|Worcester Park;WOS|Worcester Shrub Hill;WOP|Worcestershire Parkway;WKG|Workington;WRK|Worksop;WOR|Worle;WPL|Worplesdon;WRT|Worstead;WRH|Worthing;WRB|Wrabness;WRY|Wraysbury;WRE|Wrenbury;WRS|Wressle;WXC|Wrexham Central;WRX|Wrexham General;WYE|Wye;WYM|Wylam;WYL|Wylde Green;WMD|Wymondham;WYT|Wythall;YAL|Yalding;YRD|Yardley Wood;YRM|Yarm;YAE|Yate;YAT|Yatton;YEO|Yeoford;YVJ|Yeovil Junction;YVP|Yeovil Pen Mill;YET|Yetminster;YNW|Ynyswen;YOK|Yoker;YRK|York;YRT|Yorton;YSM|Ystrad Mynach;YSR|Ystrad Rhondda</script>
+<script>
+// ---- Rail core: a port of rail.py (Huxley / Darwin adapter). No DOM. ----
+const API = 'https://hux.azurewebsites.net';
+const LIMIT = 150;
+const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const ukFmt = new Intl.DateTimeFormat('en-GB', {timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'});
+function ukParts(ms) {
+  const o = {}; for (const p of ukFmt.formatToParts(new Date(ms))) o[p.type] = +p.value;
+  return o;
+}
+function ukOffset(ms) { const p = ukParts(ms); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(ms / 1000) * 1000; }
+function ukClock(ms) { const p = ukParts(ms); return String(p.hour).padStart(2, '0') + ':' + String(p.minute).padStart(2, '0'); }
+function ukDay(ms) { const p = ukParts(ms); return p.year * 10000 + p.month * 100 + p.day; }
+function plain(v) {
+  if (v == null) return '';
+  let s = String(v).replace(/<(br|p|div|li)\b[^>]*>/gi, ' ').replace(/<[^>]*>/g, '');
+  s = s.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'");
+  return s.split(/\s+/).filter(Boolean).join(' ').slice(0, 4000);
+}
+function epoch(v) { if (typeof v !== 'string' || !/[zZ]|[+-]\d\d:?\d\d$/.test(v)) return null; const t = Date.parse(v.replace(/(\.\d{3})\d+/, '$1')); return isNaN(t) ? null : t; }
+function actualTime(v, sched) { v = plain(v); if (v.toLowerCase() === 'on time') v = plain(sched); return HHMM.test(v) ? v : ''; }
+// Resolve a UK wall-clock HH:mm to the instant nearest the anchor (ms).
+function railTime(v, anchor) {
+  const m = HHMM.exec(String(v || '')); if (!m) return null;
+  const h = +m[1], mi = +m[2], b = ukParts(anchor);
+  let best = null;
+  for (const dd of [-1, 0, 1]) {
+    const naive = Date.UTC(b.year, b.month - 1, b.day + dd, h, mi);
+    let t = naive - ukOffset(naive); t = naive - ukOffset(t);
+    if (best === null || Math.abs(t - anchor) < Math.abs(best - anchor)) best = t;
+  }
+  return best;
+}
+function lc(v) { return String(v || '').toLowerCase(); }
+function normalise(raw, dest, anchor, mode = 'train', platforms = true) {
+  const std = railTime(raw.std, anchor);
+  const etd = String(raw.etd || '');
+  let expected = railTime(etd, std || anchor);
+  const cancelled = raw.isCancelled === true || lc(etd) === 'cancelled';
+  let removed = raw.filterLocationCancelled === true;
+  const calls = [], groups = raw.subsequentCallingPoints;
+  for (const g of groups || []) for (const p of (g && g.callingPoint) || []) calls.push({name: plain(p.locationName), crs: p.crs || '', st: p.st || '', et: p.et || p.at || '', cancelled: p.isCancelled === true});
+  const tc = calls.filter(p => p.crs === dest);
+  if (groups != null && (!tc.length || tc.every(p => p.cancelled))) removed = true;
+  let delay = null, status;
+  if (cancelled) status = 'Cancelled';
+  else if (removed) status = 'No longer calls at ' + dest;
+  else if (lc(etd) === 'on time') { status = 'On time'; expected = std; }
+  else if (expected != null) { delay = std == null ? null : Math.round((expected - std) / 60000); status = 'Expected ' + etd; }
+  else if (lc(etd) === 'delayed') status = 'Delayed, time unknown';
+  else status = etd ? plain(etd) : 'No live estimate';
+  const departed = !!actualTime(raw.atd, raw.std) || ['departed', 'cancelled'].includes(lc(etd));
+  const dests = raw.destination || [];
+  const notices = [plain(raw.cancelReason || raw.delayReason)];
+  for (const a of raw.adhocAlerts || []) notices.push(plain(a));
+  if (dests.length > 1 || (groups || []).length > 1) notices.push('This service divides. Check which portion calls at your destination before boarding.');
+  for (const d of dests) if (d.via) notices.push(plain(d.via));
+  if (raw.futureCancellation) notices.push('A later cancellation is reported. Check calling points.');
+  const ident = raw.serviceID || raw.rsid || (String(raw.std) + plain(raw.operator) + JSON.stringify(dests));
+  return {id: ident + ':' + (std ? ukDay(std) : 'x'), scheduled: raw.std || '—', std, expected, etd, delay, status, cancelled, removed,
+    eligible: !(cancelled || removed || departed) && mode === 'train', departed,
+    destination: dests.map(d => plain(d.locationName)).join(' / ') || dest,
+    platform: platforms ? plain(raw.platform) : '', operator: plain(raw.operator), mode, calls,
+    notices: notices.filter(Boolean), tomorrow: std != null && ukDay(std) > ukDay(anchor)};
+}
+function callingPoint(raw, boarding = false, destination = false) {
+  const st = plain(raw.st), at = plain(raw.at), et = plain(raw.et);
+  const act = actualTime(at, st), cancelled = raw.isCancelled === true;
+  let timing;
+  if (cancelled) timing = 'Cancelled';
+  else if (act) timing = 'Actual ' + act;
+  else if (lc(et) === 'on time') timing = 'Expected ' + st + ' · on time';
+  else if (HHMM.test(et)) timing = 'Expected ' + et;
+  else timing = et || 'No timing report';
+  return {name: plain(raw.locationName), crs: raw.crs || '', st, et, actual: act, reported: !!act && !cancelled, cancelled, timing, boarding, destination, lastReported: false, nextStop: false, heading: false};
+}
+class RailError extends Error { constructor(msg, kind = 'provider', retry = 30) { super(msg); this.kind = kind; this.retry = retry; } }
+function serviceLookupId(raw) {
+  if (raw.serviceIdUrlSafe) return raw.serviceIdUrlSafe;
+  if (!raw.serviceID) return '';
+  try { return btoa(String(raw.serviceID)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); } catch (e) { return ''; }
+}
+// get(path, params) -> Promise<object> ; supplied by the host (curl / fetch / demo)
+async function fetchBoard(get, origin, dest, offset, now) {
+  if (![origin, dest].every(x => /^[A-Z]{3}$/.test(x)) || origin === dest) throw new RailError('Choose two different stations.', 'config');
+  if (![-120, -60, 0, 60].includes(offset)) throw new RailError('Only two hours back and one hour ahead are available.', 'config');
+  const data = await get(`/departures/${origin}/to/${dest}/${LIMIT}`, {expand: 'true', timeOffset: offset, timeWindow: 120});
+  if (data.crs !== origin || data.filtercrs !== dest) throw new RailError('Huxley returned a board for a different route.');
+  if (data.areServicesAvailable === false) throw new RailError('National Rail departure data is temporarily unavailable.');
+  const gen = epoch(data.generatedAt);
+  if (gen == null) throw new RailError('Huxley returned a board without a valid update time.');
+  const start = now + offset * 60000, end = start + 120 * 60000;
+  const rows = new Map(), notices = [];
+  let complete = true;
+  for (const n of data.nrccMessages || []) notices.push(plain(n && typeof n === 'object' ? n.value : n));
+  for (const [field, mode] of [['trainServices', 'train'], ['busServices', 'bus'], ['ferryServices', 'ferry']]) {
+    const list = data[field] || [];
+    if (list.length >= LIMIT) { complete = false; notices.push('The result limit was reached; some services may be missing.'); }
+    for (const raw of list) {
+      const row = normalise(raw, dest, gen + offset * 60000, mode, data.platformAvailable === true);
+      const ts = row.std;
+      if (ts == null) { complete = false; continue; }
+      if (ts >= end) continue;
+      if (start >= now && ts < now && !(row.eligible && (row.expected == null || row.expected >= now))) continue;
+      if (start !== now && ts < start) continue;
+      row.earlier = ts < now && start < now;
+      if (row.earlier && row.status === 'On time') row.status = 'Scheduled earlier';
+      const id = serviceLookupId(raw);
+      row.lookup = id ? {id, crs: origin, dep: raw.std} : null;
+      const tl = [callingPoint({locationName: data.locationName, crs: origin, st: raw.std, et: raw.etd, at: raw.atd, isCancelled: raw.isCancelled}, true)];
+      const groups = raw.subsequentCallingPoints || [];
+      groups.forEach((g, i) => {
+        if (groups.length > 1) tl.push({heading: true, name: 'Onward portion ' + (i + 1)});
+        for (const p of (g && g.callingPoint) || []) tl.push(callingPoint(p, false, p.crs === dest));
+      });
+      row.timeline = tl; row.progress = 'Calling points from the board · live progress not loaded yet';
+      rows.set(row.id, row);
+    }
+  }
+  if (start > now) { complete = false; notices.push('Later window: National Rail may not have published every departure this far ahead yet.'); }
+  return {ok: true, rows: [...rows.values()].sort((a, b) => a.std - b.std), generatedAt: gen, fetchedAt: now, complete,
+    notices: [...new Set(notices.filter(Boolean))], origin: plain(data.locationName), destName: plain(data.filterLocationName),
+    window: ukClock(start) + '–' + ukClock(end), demo: false};
+}
+async function serviceDetails(get, lookup, dest) {
+  if (!lookup || !/^[A-Za-z0-9_-]{1,200}$/.test(String(lookup.id || ''))) throw new RailError('Invalid service identifier.', 'config');
+  let raw;
+  try { raw = await get('/service/' + lookup.id); }
+  catch (e) { if (e.kind === 'provider' && /HTTP 5/.test(e.message)) throw new RailError('Full journey progress is unavailable for this train right now. Showing the calling points from the board.', 'details', 60); throw e; }
+  if (raw.crs !== lookup.crs || raw.std !== lookup.dep) throw new RailError('These service details no longer match this departure. Refresh the board.');
+  const gen = epoch(raw.generatedAt);
+  if (gen == null) throw new RailError('Service details have no valid update time.');
+  const row = normalise(raw, dest, gen);
+  const prev = raw.previousCallingPoints || [], next = raw.subsequentCallingPoints || [];
+  const split = prev.length > 1 || next.length > 1, tl = [];
+  const add = (groups, prefix) => groups.forEach((g, i) => {
+    const pts = (g && g.callingPoint) || [];
+    if (groups.length > 1) tl.push({heading: true, name: prefix + ' portion ' + (i + 1) + ' · ' + (pts.length ? plain(pts[pts.length - 1].locationName) : 'Unknown')});
+    for (const p of pts) tl.push(callingPoint(p, false, p.crs === dest));
+  });
+  add(prev, 'Incoming');
+  if (split) tl.push({heading: true, name: 'Your boarding station'});
+  const dep = actualTime(raw.atd, raw.std), arr = actualTime(raw.ata, raw.sta || raw.std);
+  const b = callingPoint({locationName: raw.locationName, crs: raw.crs, st: raw.std, et: raw.etd, at: dep || arr, isCancelled: raw.isCancelled}, true);
+  if (b.reported) b.timing = (dep ? 'Departed ' : 'Arrived ') + b.actual;
+  tl.push(b);
+  add(next, 'Onward');
+  const pts = tl.filter(p => !p.heading), rep = pts.map((p, i) => p.reported ? i : -1).filter(i => i >= 0);
+  let progress;
+  if (split) progress = 'Several train portions · timing reports shown for each stop';
+  else if (rep.length) {
+    const last = rep[rep.length - 1]; pts[last].lastReported = true;
+    progress = 'Last reported at ' + pts[last].name + ', ' + pts[last].actual;
+    const nx = pts.slice(last + 1).find(p => !p.cancelled); if (nx) nx.nextStop = true;
+  } else progress = 'No confirmed station report yet';
+  if (raw.overdueMessage) row.notices.push(plain(raw.overdueMessage));
+  return Object.assign(row, {timeline: tl, progress, progressCount: split ? '' : rep.length + ' of ' + pts.length + ' stops reported', generatedAt: gen, departed: !!dep});
+}
+function demoBoard(origin, dest, names, offset, now) {
+  const base = now + offset * 60000, rows = [];
+  for (let i = 0, m = 6; m < 120; i++, m += 17) {
+    const ts = base + m * 60000, std = ukClock(ts);
+    const raw = {std, etd: 'On time', serviceID: 'demo' + i, operator: 'Example Rail', destination: [{locationName: names[dest] || dest}], platform: String(2 + i % 4),
+      subsequentCallingPoints: [{callingPoint: [{crs: 'XMP', locationName: 'Example Junction', st: ukClock(ts + 900000), et: 'On time'}, {crs: dest, locationName: names[dest] || dest, st: ukClock(ts + 2400000), et: 'On time'}]}]};
+    if (i === 0) Object.assign(raw, {etd: ukClock(ts + 480000), delayReason: 'Example: a late-running inbound service.'});
+    if (i === 1) Object.assign(raw, {isCancelled: true, etd: 'Cancelled', cancelReason: 'Example cancellation.'});
+    if (i === 3) Object.assign(raw, {etd: 'Delayed', platform: ''});
+    const row = normalise(raw, dest, now);
+    row.timeline = [callingPoint({locationName: names[origin] || origin, crs: origin, st: std, et: raw.etd}, true), ...raw.subsequentCallingPoints[0].callingPoint.map(p => callingPoint(p, false, p.crs === dest))];
+    row.progress = 'Demo calling points'; row.lookup = null;
+    rows.push(row);
+  }
+  return {ok: true, rows, generatedAt: now, fetchedAt: now, complete: true, demo: true, notices: ['Fictional sample departures. Do not use these times for travel.'], window: ukClock(base) + '–' + ukClock(base + 7200000)};
+}
+
+</script>
+<script type="module">
+document.getElementById('stn').innerHTML = document.getElementById('stations').textContent.split(';').map(s => { const [c, n] = s.split('|'); return '<option value="' + n.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;') + ' (' + c + ')"></option>'; }).join('');
+{
+const $ = s => document.querySelector(s);
+const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const NAMES = {}; const STATIONS = document.getElementById('stations').textContent.split(';').map(s => { const [c, n] = s.split('|'); NAMES[c] = n; return {c, n}; });
+const nameOf = c => NAMES[c] || c;
+const KEY = 'ukrail.mac.v1';
+const DIR = '~/Library/Application Support/UK Rail', FILE = DIR + '/settings.json';
+const S = {journeys: [], sel: 0, live: false, demo: false, notify: false, ...load()};
+const V = {view: S.journeys.length ? 'board' : 'settings', offset: 0, editId: '', expanded: '', notices: false, busy: false, err: '', backoff: 0, nextPoll: 0, lastManual: 0, paused: false};
+const cache = new Map(), details = new Map(), seen = new Map();
+let desktop = null, perms = {}, trayOK = false, now = Date.now();
+
+function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
+function save() {
+  const json = JSON.stringify(S);
+  try { localStorage.setItem(KEY, json); } catch (e) {}
+  if (desktop?.fs && perms['full-access'] === 'granted') desktop.fs.mkdir(DIR, {recursive: true}).then(() => desktop.fs.writeFile(FILE, json, 'utf8')).catch(() => {});
+}
+const J = () => S.journeys[S.sel] || null;
+const route = j => j ? (j.ret ? [j.dest, j.origin] : [j.origin, j.dest]) : null;
+const live = () => !!(desktop?.childProcess && perms['full-access'] === 'granted');
+const ckey = () => { const r = route(J()); return r ? r.join('-') + ':' + V.offset + (S.demo ? ':demo' : '') : ''; };
+
+// ---- Data access: curl through the Mac app (the page itself cannot reach other hosts) ----
+async function get(path, params) {
+  if (!/^\/[A-Za-z0-9/_-]+$/.test(path)) throw new RailError('Invalid API request.', 'config');
+  const qs = params ? '?' + Object.entries(params).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&') : '';
+  const url = API + path + qs;
+  if (!/^[A-Za-z0-9:/._?=&%-]+$/.test(url)) throw new RailError('Invalid API request.', 'config');
+  let r;
+  try { r = await desktop.childProcess.exec(`/usr/bin/curl -sS --max-time 8 --proto =https --max-redirs 0 -H 'Accept: application/json' -A 'UKRailMac/1.0' -w '\\n%{http_code}' '${url}'`, {timeout: 10000}); }
+  catch (e) { if (/^EPERM/.test(e.message)) throw new RailError('Network access needs permission. Open Settings to allow it.', 'perm', 30); throw new RailError('Unable to reach Huxley. Check your connection.', 'network'); }
+  if (r.truncated) throw new RailError('The response was too large.');
+  const out = r.stdout || '', cut = out.lastIndexOf('\n'), code = +out.slice(cut + 1).trim(), body = out.slice(0, cut);
+  if (r.code !== 0 || !code) throw new RailError('Unable to reach Huxley. Check your connection.', 'network');
+  if (code === 429) throw new RailError('Huxley rate limit reached. Retrying later.', 'rate', 120);
+  if (code === 404) throw new RailError('Huxley could not find this station or service.');
+  if (code !== 200) throw new RailError(`Huxley is unavailable (HTTP ${code}).`);
+  try { const d = JSON.parse(body); if (d && typeof d === 'object' && !Array.isArray(d)) return d; } catch (e) {}
+  throw new RailError('Huxley returned an unreadable response.');
+}
+
+async function refresh(manual) {
+  const j = J(); if (!j || V.busy) return;
+  if (manual && Date.now() - V.lastManual < 10000) return;
+  if (manual) V.lastManual = Date.now();
+  if (!S.demo && !live()) { V.err = ''; render(); return; }
+  const key = ckey(), [o, d] = route(j);
+  V.busy = true; render();
+  try {
+    const b = S.demo ? demoBoard(o, d, NAMES, V.offset, Date.now()) : await fetchBoard(get, o, d, V.offset, Date.now());
+    cache.set(key, b); V.err = ''; V.backoff = 0;
+    watch(b, key);
+  } catch (e) {
+    V.err = e.message; V.backoff = Math.min(300, Math.max(e.retry || 30, V.backoff * 2 || 30));
+  }
+  V.busy = false; V.nextPoll = Date.now() + (V.backoff ? V.backoff * 1000 : pollMs());
+  render(); tray();
+  if (V.expanded) loadDetails(false);
+}
+const pollMs = () => document.visibilityState === 'visible' ? 30000 : 60000;
+
+async function loadDetails(force) {
+  const b = cache.get(ckey()), row = b?.rows.find(r => r.id === V.expanded);
+  if (!row || !row.lookup || S.demo || !live()) return;
+  const cur = details.get(row.id);
+  if (!force && cur && (Date.now() < cur.next)) return;
+  details.set(row.id, {...cur, busy: true, next: Date.now() + 30000}); render();
+  try { const data = await serviceDetails(get, row.lookup, route(J())[1]); details.set(row.id, {data, at: Date.now(), next: Date.now() + 30000}); }
+  catch (e) { details.set(row.id, {data: cur?.data, err: e.message, at: cur?.at, next: Date.now() + Math.max(30, e.retry || 60) * 1000}); }
+  render();
+}
+
+// ---- Notifications for the next train on the selected route ----
+function nextTrain(b) { return b?.rows.find(r => r.eligible && !r.earlier) || null; }
+function watch(b, key) {
+  if (b.demo || V.offset !== 0) return;
+  const n = nextTrain(b); if (!n) return;
+  const prev = seen.get(n.id);
+  seen.set(n.id, {status: n.status, plat: n.platform, delay: n.delay || 0, cancelled: n.cancelled});
+  if (!prev || !S.notify || !desktop?.notification) return;
+  const say = [];
+  if (n.platform && n.platform !== prev.plat) say.push(`Platform ${n.platform}` + (prev.plat ? ` (was ${prev.plat})` : ''));
+  if ((n.delay || 0) >= 5 && (n.delay || 0) - prev.delay >= 3) say.push(`now expected ${n.etd}, ${n.delay} min late`);
+  if (n.status !== prev.status && /Delayed/.test(n.status)) say.push('delayed, no estimate yet');
+  if (say.length) desktop.notification.show({body: `${n.scheduled} to ${n.destination}: ${say.join(', ')}.`.slice(0, 300)}).catch(() => {});
+  // A cancelled "next" train drops out of eligibility, so check the previous one too.
+  for (const r of b.rows) { const p = seen.get(r.id); if (p && !p.cancelled && r.cancelled && S.notify) { p.cancelled = true; desktop.notification.show({body: `${r.scheduled} to ${r.destination} is cancelled.`}).catch(() => {}); } }
+}
+
+// ---- Menu bar item ----
+let trayKey = '';
+function tray() {
+  if (!trayOK || !desktop?.tray) return;
+  const j = J(), b = cache.get(ckey()), n = V.offset === 0 ? nextTrain(b) : null;
+  const stale = !b || Date.now() - b.fetchedAt > 600000;
+  const title = !j ? 'Rail' : stale || !n ? '—' : n.scheduled + (n.delay > 0 ? ' +' + n.delay : '') + (n.platform ? ' · P' + n.platform : '');
+  const r = route(j);
+  const up = (b?.rows || []).filter(x => !x.earlier).slice(0, 5);
+  const menu = [
+    {label: j ? nameOf(r[0]) + ' → ' + nameOf(r[1]) : 'No journey saved', enabled: false},
+    ...up.map(x => ({label: `${x.scheduled}  ${x.destination}  ·  ${x.cancelled ? 'Cancelled' : x.delay > 0 ? '+' + x.delay + ' min' : x.status}${x.platform ? '  ·  P' + x.platform : ''}`, click: () => { V.view = 'board'; V.expanded = x.id; show(); loadDetails(true); }})),
+    {type: 'separator'},
+    ...S.journeys.map((x, i) => ({label: x.label || nameOf(x.origin) + ' ⇄ ' + nameOf(x.dest), type: 'radio', checked: i === S.sel, click: () => pick(i)})),
+    {label: j?.ret ? 'Show outbound' : 'Show return', enabled: !!j, click: () => swap()},
+    {label: 'Refresh now', click: () => refresh(true)},
+    {type: 'separator'},
+    {label: 'Open UK Rail', click: show}
+  ];
+  const k = JSON.stringify([title, menu.map(m => [m.label, m.checked])]);
+  if (k === trayKey) return; trayKey = k;
+  desktop.tray.set({icon: drawMark(36, false), title, toolTip: j ? nameOf(r[0]) + ' to ' + nameOf(r[1]) : 'UK Rail', menu}).catch(() => { trayOK = false; });
+}
+function show() { desktop?.window.show().catch(() => {}); render(); }
+
+// ---- Actions ----
+function pick(i) { if (!S.journeys[i]) return; S.sel = i; V.offset = 0; V.expanded = ''; save(); V.view = 'board'; render(); tray(); if (!cache.get(ckey())) refresh(); }
+function swap() { const j = J(); if (!j) return; j.ret = !j.ret; V.offset = 0; V.expanded = ''; save(); render(); tray(); refresh(); }
+function shift(o) { V.offset = o; V.expanded = ''; render(); refresh(); }
+function code(text) {
+  const t = String(text || '').trim(), m = /\(([A-Za-z]{3})\)\s*$/.exec(t);
+  if (m && NAMES[m[1].toUpperCase()]) return m[1].toUpperCase();
+  if (/^[A-Za-z]{3}$/.test(t) && NAMES[t.toUpperCase()]) return t.toUpperCase();
+  const hit = STATIONS.find(s => s.n.toLowerCase() === t.toLowerCase());
+  return hit ? hit.c : '';
+}
+async function enableLive() {
+  if (!desktop?.permissions) return;
+  try { perms = await desktop.permissions.request(['full-access', 'menu-bar']); } catch (e) { V.err = 'Could not ask for permission: ' + e.message; }
+  if (perms['full-access'] === 'denied') { V.err = 'Network access was refused. Use “Manage permissions” to allow it.'; }
+  S.live = perms['full-access'] === 'granted'; if (S.live) S.demo = false;
+  save(); await startTray(); render(); refresh();
+}
+async function startTray() {
+  if (!desktop?.tray || perms['menu-bar'] !== 'granted') return;
+  trayOK = true; trayKey = ''; tray();
+}
+
+// ---- Rendering ----
+function ago(ms) { const m = Math.floor((now - ms) / 60000); return m < 1 ? 'just now' : m === 1 ? '1 min ago' : m + ' min ago'; }
+function render() {
+  now = Date.now();
+  document.body.dataset.view = V.view;
+  const j = J();
+  $('#tabs').innerHTML = S.journeys.map((x, i) => `<button class="tab" role="tab" aria-selected="${i === S.sel && V.view === 'board'}" data-pick="${i}">${esc(x.label || x.origin + ' ⇄ ' + x.dest)}</button>`).join('');
+  $('#gear').setAttribute('aria-pressed', V.view === 'settings');
+  if (V.view === 'settings') return renderSettings();
+  if (!j) { $('#route').textContent = 'Add a journey to begin'; $('#board').innerHTML = ''; $('#state').textContent = ''; return; }
+  const [o, d] = route(j), b = cache.get(ckey());
+  $('#route').innerHTML = `${esc(nameOf(o))} <span class="arr">→</span> ${esc(nameOf(d))}`;
+  $('#dir-out').setAttribute('aria-pressed', !j.ret); $('#dir-ret').setAttribute('aria-pressed', !!j.ret);
+  for (const [id, o2] of [['#earlier', V.offset - 60], ['#later', V.offset + 60]]) $(id).disabled = ![-120, -60, 0, 60].includes(o2);
+  $('#now').disabled = V.offset === 0;
+  let st = '', cls = '';
+  if (!S.demo && !live()) { st = desktop?.childProcess ? 'Live departures are off. Turn them on in Settings, or preview with demo data.' : 'Live departures work in the installed Mac app. Showing nothing until then; try demo data in Settings.'; cls = 'warn'; }
+  else if (S.demo) { st = 'Demo · fictional times, do not use for travel'; cls = 'warn'; }
+  else if (V.err) { st = V.err + (b ? ' Showing the last board from ' + ago(b.fetchedAt) + '.' : ''); cls = 'bad'; }
+  else if (b) { const age = now - b.generatedAt; st = `${b.window} UK · updated ${ago(b.generatedAt)}` + (age > 120000 ? ' · may be out of date' : '') + (b.complete ? '' : ' · some departures may be missing'); cls = age > 120000 ? 'warn' : ''; }
+  else if (V.busy) st = 'Loading departures…';
+  $('#state').textContent = st; $('#state').className = 'state ' + cls;
+  const rows = b?.rows || [];
+  $('#board').innerHTML = rows.length ? rows.map(rowHTML).join('') :
+    `<p class="empty">${V.busy ? 'Loading departures…' : b ? 'No departures in this window. Check National Rail if you expect a service.' : 'Your departures will appear here.'}</p>`;
+  const notes = b?.notices || [];
+  $('#notes-btn').textContent = `Notices (${notes.length})`; $('#notes-btn').hidden = !notes.length;
+  $('#notes').hidden = !V.notices || !notes.length;
+  $('#notes').innerHTML = notes.map(n => `<p>${esc(n)}</p>`).join('');
+  $('#refresh').textContent = V.busy ? 'Loading…' : 'Refresh';
+  $('#nr').href = `https://www.nationalrail.co.uk/live-trains/departures/${encodeURIComponent(o)}/${encodeURIComponent(d)}`;
+  const badge = V.offset === 0 && nextTrain(b)?.delay > 0 ? '+' + nextTrain(b).delay : '';
+  if (desktop?.app && badge !== V.badge) { V.badge = badge; desktop.app.dock.setBadge(badge).catch(() => {}); }
+}
+function rowHTML(r) {
+  const open = V.expanded === r.id, det = details.get(r.id), data = det?.data;
+  const tl = (data || r).timeline || [];
+  const late = r.delay > 0, bad = r.cancelled || r.removed;
+  const status = data?.departed ? 'Departed' : r.status;
+  const tone = bad ? 'bad' : late || /Delayed/.test(r.status) ? 'late' : r.status === 'On time' ? 'ok' : '';
+  return `<article class="row ${open ? 'open' : ''} ${bad ? 'gone' : ''}">
+  <button class="sum" data-row="${esc(r.id)}" aria-expanded="${open}">
+    <span class="t"><b>${esc(r.scheduled)}</b>${r.tomorrow ? '<small>Tomorrow</small>' : ''}</span>
+    <span class="mid"><span class="dest">${esc(r.destination)}</span>
+      <span class="st ${tone}">${esc(status)}${late ? ` <em>+${r.delay} min</em>` : ''}</span>
+      <span class="op">${r.mode !== 'train' ? esc(r.mode.toUpperCase()) + ' · ' : ''}${esc(r.operator)}</span></span>
+    <span class="plat ${r.platform ? '' : 'tba'}"><small>Plat</small>${esc(r.platform || 'TBA')}</span>
+  </button>
+  ${open ? `<div class="detail">
+    ${(data || r).notices.map(n => `<p class="notice">${esc(n)}</p>`).join('')}
+    <p class="prog"><b>${esc(det?.err && !data ? 'Calling points from the board' : (data || r).progress)}</b>${data?.progressCount ? ' · ' + esc(data.progressCount) : ''}</p>
+    ${det?.err ? `<p class="small bad">${esc(det.err)}</p>` : ''}
+    ${det?.busy && !data ? '<p class="small">Loading journey progress…</p>' : ''}
+    <ol class="tl">${tl.map(p => p.heading ? `<li class="h">${esc(p.name)}</li>` :
+      `<li class="${p.reported ? 'done' : ''} ${p.lastReported ? 'last' : ''} ${p.cancelled ? 'x' : ''} ${p.boarding || p.destination ? 'key' : ''}">
+        <span class="s">${esc(p.st)}</span><span class="n">${esc(p.name)}${p.boarding ? ' <i>board here</i>' : p.destination ? ' <i>your stop</i>' : ''}</span>
+        <span class="tm">${esc(p.timing)}${p.lastReported ? ' · last report' : p.nextStop ? ' · next stop' : ''}</span></li>`).join('')}</ol>
+    <p class="small">${data ? 'Progress updated ' + ago(data.generatedAt) + ' · station reports, not GPS position' : r.lookup && live() && !S.demo ? '' : 'Live progress is not available for this departure.'}</p>
+  </div>` : ''}
+</article>`;
+}
+function renderSettings() {
+  const e = S.journeys.find(x => x.id === V.editId);
+  $('#jlist').innerHTML = S.journeys.length ? S.journeys.map((x, i) => `<li><span><b>${esc(x.label || 'Journey ' + (i + 1))}</b><br>${esc(nameOf(x.origin))} ⇄ ${esc(nameOf(x.dest))}</span>
+    <button data-mv="${i},-1" ${i ? '' : 'disabled'} aria-label="Move up">↑</button><button data-mv="${i},1" ${i < S.journeys.length - 1 ? '' : 'disabled'} aria-label="Move down">↓</button>
+    <button data-edit="${esc(x.id)}">Edit</button><button data-del="${esc(x.id)}" aria-label="Delete">Delete</button></li>`).join('') : '<li class="small">No journeys yet. Add your usual commute below.</li>';
+  $('#form-title').textContent = e ? 'Edit journey' : S.journeys.length >= 3 ? 'Three journeys saved' : 'New journey';
+  $('#save').disabled = !e && S.journeys.length >= 3;
+  const lv = live();
+  $('#live-btn').textContent = lv ? 'Live departures are on' : 'Enable live departures';
+  $('#live-btn').disabled = lv || !desktop?.permissions;
+  $('#live-note').textContent = !desktop?.childProcess ? 'Live departures need the installed Mac app, which fetches data with your Mac’s own network connection. Use “Install as Mac app” above.' : perms['full-access'] === 'denied' ? 'Network access was refused for this app.' : lv ? 'Fetching from hux.azurewebsites.net through your Mac.' : 'The app will ask once to run commands, which it uses only to call curl for departure data.';
+  $('#manage').hidden = !desktop?.permissions;
+  $('#demo-btn').textContent = S.demo ? 'Turn off demo data' : 'Preview with demo data';
+  $('#notify').checked = !!S.notify; $('#notify').disabled = !desktop?.notification;
+  $('#notify-note').textContent = desktop?.notification ? 'Get a notification when the next train’s platform is announced, it runs 5+ minutes late, or a train on the board is cancelled.' : 'Notifications work in the installed Mac app.';
+}
+
+// ---- Events ----
+document.addEventListener('click', ev => {
+  const t = ev.target.closest('button'); if (!t) return;
+  const ds = t.dataset;
+  if (ds.pick) pick(+ds.pick);
+  else if (ds.row) { V.expanded = V.expanded === ds.row ? '' : ds.row; render(); if (V.expanded) loadDetails(true); }
+  else if (ds.mv) { const [i, k] = ds.mv.split(',').map(Number), a = S.journeys, cur = J(); [a[i], a[i + k]] = [a[i + k], a[i]]; S.sel = a.indexOf(cur); save(); render(); }
+  else if (ds.edit) { const x = S.journeys.find(y => y.id === ds.edit); V.editId = x.id; $('#f-label').value = x.label; $('#f-from').value = `${nameOf(x.origin)} (${x.origin})`; $('#f-to').value = `${nameOf(x.dest)} (${x.dest})`; render(); $('#f-from').focus(); }
+  else if (ds.del) { const i = S.journeys.findIndex(y => y.id === ds.del); const cur = J(); S.journeys.splice(i, 1); S.sel = Math.max(0, S.journeys.indexOf(cur)); if (V.editId === ds.del) clearForm(); save(); render(); tray(); }
+  else switch (t.id) {
+    case 'gear': V.view = V.view === 'settings' ? 'board' : 'settings'; render(); if (V.view === 'board') refresh(); break;
+    case 'done': V.view = 'board'; render(); refresh(); break;
+    case 'dir-out': if (J()?.ret) swap(); break;
+    case 'dir-ret': if (J() && !J().ret) swap(); break;
+    case 'earlier': shift(V.offset - 60); break;
+    case 'later': shift(V.offset + 60); break;
+    case 'now': shift(0); break;
+    case 'refresh': refresh(true); break;
+    case 'notes-btn': V.notices = !V.notices; render(); break;
+    case 'clear': clearForm(); break;
+    case 'live-btn': enableLive(); break;
+    case 'manage': desktop.permissions.manage().then(async () => { perms = await desktop.permissions.state(); S.live = live(); save(); await startTray(); render(); }).catch(() => {}); break;
+    case 'demo-btn': S.demo = !S.demo; cache.clear(); details.clear(); save(); render(); refresh(); break;
+    case 'install-btn': installClick(); break;
+  }
+});
+function clearForm() { V.editId = ''; for (const id of ['#f-label', '#f-from', '#f-to']) $(id).value = ''; $('#f-msg').textContent = ''; render(); }
+$('#jform').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const o = code($('#f-from').value), d = code($('#f-to').value), label = $('#f-label').value.trim().slice(0, 40);
+  const msg = !o ? 'Choose the “From” station from the list.' : !d ? 'Choose the “To” station from the list.' : o === d ? 'Choose two different stations.' : '';
+  $('#f-msg').textContent = msg; if (msg) return;
+  const e = S.journeys.find(x => x.id === V.editId);
+  if (e) Object.assign(e, {label, origin: o, dest: d, ret: false});
+  else if (S.journeys.length < 3) { S.journeys.push({id: 'j' + Date.now().toString(36), label, origin: o, dest: d, ret: false}); S.sel = S.journeys.length - 1; }
+  cache.clear(); save(); clearForm(); V.view = 'board'; V.offset = 0; render(); tray(); refresh();
+});
+$('#notify').addEventListener('change', async ev => {
+  S.notify = ev.target.checked; save();
+  if (S.notify && desktop?.permissions) {
+    const st = await desktop.permissions.request(['notifications']).catch(() => ({}));
+    if (st.notifications !== 'granted') { S.notify = false; ev.target.checked = false; $('#notify-note').textContent = 'Notifications were not allowed. Use “Manage permissions” to change that.'; save(); }
+  }
+});
+document.addEventListener('keydown', ev => {
+  if (ev.target.closest('input') || ev.metaKey || ev.ctrlKey || ev.altKey || V.view !== 'board') return;
+  if (/^[1-3]$/.test(ev.key)) pick(+ev.key - 1);
+  else if (ev.key === 'r') refresh(true);
+  else if (ev.key === 'd') swap();
+  else if (ev.key === '[' && !$('#earlier').disabled) shift(V.offset - 60);
+  else if (ev.key === ']' && !$('#later').disabled) shift(V.offset + 60);
+});
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() > V.nextPoll - 15000) refresh(); });
+setInterval(() => {
+  if (!V.busy && Date.now() >= V.nextPoll) refresh(); else if (V.view === 'board') render();
+  if (V.expanded && document.visibilityState === 'visible') loadDetails(false);
+  tray();
+}, 5000);
+
+// ---- Icons: British Rail double arrow ----
+const ARROW = 'M 47 0 H 105 L 179 38 H 250 V 64 H 179 L 123 94 H 250 V 120 H 132 L 204 158 H 146 L 73 120 H 0 V 94 H 72 L 129 64 H 0 V 38 H 119 Z';
+function drawMark(size, tile) {
+  const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d');
+  if (tile) {
+    const m = size * 0.1, r = size * 0.18, w = size - 2 * m;
+    x.fillStyle = '#c8241c'; x.beginPath(); x.roundRect(m, m, w, w, r); x.fill();
+    x.fillStyle = '#fff'; x.translate(size * 0.22, size * 0.5 - size * 0.56 * 158 / 250 / 2); x.scale(size * 0.56 / 250, size * 0.56 / 250);
+  } else { x.fillStyle = '#000'; x.translate(0, size / 2 - size * 158 / 250 / 2); x.scale(size / 250, size / 250); }
+  x.fill(new Path2D(ARROW));
+  return c.toDataURL('image/png');
+}
+
+// ---- Startup ----
+async function installClick() {
+  const st = await desktop?.install?.state().catch(() => 'unavailable');
+  const r = st === 'installed' && desktop.install.open ? await desktop.install.open() : await desktop?.install?.request();
+  $('#install-note').textContent = r === 'installed' ? 'Installing… open UK Rail from your Applications or Dock when it’s ready.' : r === 'cancelled' ? '' : 'Install is available from the Claude desktop app.';
+}
+async function boot() {
+  render();
+  desktop = await claude.use('desktop').catch(() => null);
+  if (!desktop?.fs) {
+    const st = await desktop?.install?.state().catch(() => 'unavailable');
+    $('#install').hidden = false;
+    $('#install-btn').hidden = !(st === 'available' || st === 'installed');
+    $('#install-btn').textContent = st === 'installed' ? 'Open the Mac app' : 'Install as Mac app';
+    if (!$('#install-btn').hidden) $('#install-note').textContent = st === 'installed' ? 'UK Rail is installed on this Mac.' : 'Adds UK Rail to your Mac with a menu bar item showing your next train.';
+    desktop = null; render(); if (S.demo) refresh(); return;
+  }
+  desktop.app.dock.setIcon(drawMark(512, true)).catch(() => {});
+  desktop.window.setOptions({titleBarStyle: 'hiddenInset', dragHeight: 52, width: 460, height: 760, minWidth: 360, minHeight: 480}).catch(() => {});
+  desktop.Menu.setApplicationMenu([{role: 'editMenu'}, {label: 'View', submenu: [
+    {label: 'Refresh', accelerator: 'CmdOrCtrl+R', click: () => refresh(true)},
+    {label: 'Swap direction', accelerator: 'CmdOrCtrl+D', click: () => swap()},
+    {type: 'separator'},
+    {label: 'Earlier', accelerator: 'CmdOrCtrl+[', click: () => !$('#earlier').disabled && shift(V.offset - 60)},
+    {label: 'Now', accelerator: 'CmdOrCtrl+0', click: () => shift(0)},
+    {label: 'Later', accelerator: 'CmdOrCtrl+]', click: () => !$('#later').disabled && shift(V.offset + 60)},
+    {type: 'separator'},
+    ...[1, 2, 3].map(n => ({label: 'Journey ' + n, accelerator: 'CmdOrCtrl+' + n, click: () => pick(n - 1)})),
+    {label: 'Journeys and settings…', accelerator: 'CmdOrCtrl+E', click: () => { V.view = 'settings'; render(); }}
+  ]}]).catch(() => {});
+  perms = await desktop.permissions.state().catch(() => ({}));
+  if (perms['full-access'] === 'granted') {
+    try { const saved = JSON.parse(await desktop.fs.readFile(FILE, 'utf8')); if (saved && Array.isArray(saved.journeys) && !S.journeys.length) { Object.assign(S, saved); V.view = S.journeys.length ? 'board' : 'settings'; } } catch (e) {}
+  }
+  await startTray();
+  render(); refresh();
+}
+boot();
+}
+
+</script>
+</body>
+</html>
